@@ -1,0 +1,1000 @@
+/**
+ * FILE CONTINUO: un solo file "Turno D" per sempre, niente piu file nuovo ogni anno.
+ *
+ * Fogli Servizio: ce ne sono sempre 7 (mese scorso bloccato, mese corrente e 5 mesi avanti).
+ * Si chiamano "Servizio <mese> <anno a due cifre>": "Servizio Dic 26", "Servizio Gen 27", ...
+ * Ogni foglio ha il SUO anno in B1 (e il mese in B2). In Impostazioni (E12:G23) lo script tiene l'elenco
+ * dei mesi presenti: E = come si sceglie nei menu ("Dicembre 26"), F = nome breve ("Dic 26"), G = gid del foglio.
+ * Le formule (Home, Listone, Buoni Pasto, Ferie per CT, Rinforzi) leggono da li.
+ *
+ * Personale resta come oggi (Attivo dal / Attivo al): chi finisce compare fino al suo ultimo mese.
+ *
+ * Il giorno 1 di ogni mese, subito dopo il listone delle 08:05 (o dal controllo orario), in quest'ordine:
+ *   1. blocca il mese scorso: nomi fissati come valori, foglio protetto (solo il proprietario lo modifica);
+ *   2. invia i buoni pasto del mese scorso (email al CD e Telegram), come prima;
+ *   3. copia il mese scorso nel file di archivio del suo anno ("Turno D 2026 - archivio"),
+ *      creato da solo la prima volta (copia del file, senza fogli Servizio);
+ *   4. il mese prima ancora viene ricopiato nell'archivio (con eventuali correzioni), i suoi rinforzi
+ *      vanno nel foglio "Storico rinforzi" (cosi il totale dell'anno resta giusto) e il foglio si toglie;
+ *   5. a gennaio: pulizia di Personale (via chi ha "Attivo al" prima del 1 gennaio) e della tabella Telegram;
+ *   6. aggiunge i mesi che mancano fino a 5 mesi avanti (nomi da Personale, salti e SP gia compilati);
+ *   7. aggiorna i mesi che si possono scegliere in Buoni Pasto e Ferie per CT.
+ * Ogni passo si puo ripetere senza danni: se qualcosa si ferma, al giro dopo riparte da dove serve.
+ *
+ * Prima volta: esegui "convertiInFileContinuo" (una volta sola). Vedi LEGGIMI.md.
+ */
+
+const MESI_PRIMA = 1, MESI_DOPO = 5;
+const FOGLIO_STORICO_RINF = 'Storico rinforzi';
+const DESCR_BLOCCO = 'Mese chiuso';
+const COL_LISTE = 38, N_LISTE = 59;   // AL:CR: menu dei codici di ogni riga dei fogli Servizio
+
+/* ---------- mesi e anni ---------- */
+
+function chiaveMese_(anno, mese) { return anno * 12 + mese; }
+function spostaMese_(anno, mese, k) { const d = new Date(anno, mese + k, 1); return { anno: d.getFullYear(), mese: d.getMonth() }; }
+function etichettaMese_(anno, mese) { return Utilities.formatDate(new Date(anno, mese, 1), TZ, 'yyyy-MM'); }
+function aa_(anno) { return String(anno).slice(-2); }
+/** Nome del foglio: "Servizio Gen 27". */
+function nomeFoglio_(anno, mese) { return 'Servizio ' + MESI[mese] + ' ' + aa_(anno); }
+/** Nome breve del mese: "Gen 27" (Impostazioni F, Home). */
+function breveMese_(anno, mese) { return MESI[mese] + ' ' + aa_(anno); }
+/** Come si sceglie il mese nei menu di Buoni Pasto e Ferie per CT: "Gennaio 27". */
+function sceltaMese_(anno, mese) { return NOMI_MESI[mese] + ' ' + aa_(anno); }
+const RE_SERVIZIO = /^Servizio (Gen|Feb|Mar|Apr|Mag|Giu|Lug|Ago|Set|Ott|Nov|Dic)(?: (\d\d))?$/;
+
+/** Anno di un foglio Servizio (B1). Se manca (file non ancora convertito) usa Impostazioni > Anno. */
+function annoFoglio_(sh) {
+  const v = Number(sh.getRange('B1').getValue());
+  if (v > 2000) return v;
+  const a = SpreadsheetApp.getActive().getRangeByName('Anno');
+  return a ? Number(a.getValue()) : new Date().getFullYear();
+}
+function meseFoglio_(sh) { return Number(sh.getRange('B2').getValue()) - 1; }
+
+/**
+ * Foglio Servizio di quel mese di quell'anno, o null se non c'e.
+ * Vale anche il vecchio nome senza anno ("Servizio Gen"), se B1 e l'anno giusto (prima della rinomina).
+ */
+function foglioMese_(anno, mese, ss) {
+  ss = ss || SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(nomeFoglio_(anno, mese));
+  if (sh) return sh;
+  const vecchio = ss.getSheetByName('Servizio ' + MESI[mese]);
+  return vecchio && annoFoglio_(vecchio) === anno ? vecchio : null;
+}
+function foglioDi_(data) { return foglioMese_(data.getFullYear(), data.getMonth()); }
+
+/** Fogli Servizio presenti, in ordine di data: [{ sh, anno, mese, k }]. Mese dal nome, anno da B1. */
+function mesiAperti_(ss) {
+  return (ss || SpreadsheetApp.getActive()).getSheets()
+    .map(sh => ({ sh, m: RE_SERVIZIO.exec(sh.getName()) }))
+    .filter(x => x.m)
+    .map(x => { const anno = annoFoglio_(x.sh), mese = MESI.indexOf(x.m[1]); return { sh: x.sh, anno, mese, k: chiaveMese_(anno, mese) }; })
+    .sort((a, b) => a.k - b.k);
+}
+
+function bloccato_(sh) {
+  return sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).some(p => p.getDescription() === DESCR_BLOCCO);
+}
+
+/* ---------- il lavoro del giorno 1 ---------- */
+
+/**
+ * Cambio mese. Lo chiamano il controllo delle 08:05/20:05 e quello orario:
+ * il giorno 1 dalle 08:10 (dopo il listone delle 08:05); se per qualunque motivo quel giorno non e andato,
+ * recupera da solo nei giorni dopo. Una volta sola al mese.
+ */
+function giornoUno_(dopoListone) {
+  const ora = new Date();
+  const p = PropertiesService.getScriptProperties(), chiave = Utilities.formatDate(ora, TZ, 'yyyy-MM');
+  if (p.getProperty('GIORNO_UNO') === chiave) return;
+  // il giorno 1 si parte dopo il listone delle 08:05 (subito dopo, se lo chiama proprio quel controllo)
+  const minuti = Number(Utilities.formatDate(ora, TZ, 'H')) * 60 + Number(Utilities.formatDate(ora, TZ, 'm'));
+  if (ora.getDate() === 1 && minuti < 8 * 60 + (dopoListone ? 0 : 10)) return;
+  const lock = LockService.getDocumentLock();   // non il lock dello script: intanto il bot continua a rispondere
+  if (!lock.tryLock(1000)) return;
+  try {
+    // i buoni pasto partono da soli solo nei primi 3 giorni del mese (dopo, si inviano dal menu)
+    aggiornaMesi_(ora, ora.getDate() <= 3);
+    p.setProperty('GIORNO_UNO', chiave);
+    log_('Mese', 'OK', 'Cambio mese ' + chiave, '', '', mesiAperti_().map(x => x.sh.getName()).join(', '));
+  } catch (err) {
+    console.error('Giorno 1: ' + err + '\n' + (err.stack || ''));
+    if (p.getProperty('GIORNO_UNO_ERRORE') !== chiave) {   // un solo avviso al giorno, poi riprova da solo ogni ora
+      p.setProperty('GIORNO_UNO_ERRORE', chiave);
+      avvisaAdmin_('⚠️ Cambio mese non riuscito, riprovo da solo ogni ora.\n<code>' + esc_(String(err)) + '</code>');
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Da menu: rifa subito i passi del cambio mese (senza inviare i buoni pasto). Utile dopo un errore. */
+function sistemaMesiOra() {
+  aggiornaMesi_(new Date(), false);
+  try { SpreadsheetApp.getActive().toast('Mesi aggiornati', 'Turno D', 5); } catch (e) {}
+}
+
+function aggiornaMesi_(oggi, inviaBuoni) {
+  const ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties();
+  const cur = { anno: oggi.getFullYear(), mese: oggi.getMonth() };
+  const prec = spostaMese_(cur.anno, cur.mese, -MESI_PRIMA);
+  const kPrec = chiaveMese_(prec.anno, prec.mese);
+
+  // 1. blocca il mese scorso
+  const shPrec = foglioMese_(prec.anno, prec.mese);
+  if (shPrec) bloccaMese_(shPrec);
+
+  // 2. buoni pasto del mese scorso (una volta sola)
+  const chiaveBuoni = Utilities.formatDate(oggi, TZ, 'yyyy-MM');
+  if (inviaBuoni && shPrec && p.getProperty('BUONI_INVIATI') !== chiaveBuoni) {
+    p.setProperty('BUONI_INVIATI', chiaveBuoni);
+    inviaBuoni_(prec, true, true);
+  }
+
+  // 3. il mese scorso va nell'archivio del suo anno
+  if (shPrec) archiviaMese_(shPrec);
+
+  // 4. i mesi piu vecchi: ultima copia in archivio, rinforzi nello storico, poi via
+  mesiAperti_().forEach(x => {
+    if (x.k >= kPrec) return;
+    archiviaMese_(x.sh);
+    salvaRinforzi_(x.sh, x.anno, x.mese);
+    ss.deleteSheet(x.sh);
+  });
+
+  // 5. gennaio: pulizia di Personale
+  if (cur.mese === 0 && p.getProperty('PULIZIA_ANNO') !== String(cur.anno)) {
+    puliziaAnno_(cur.anno);
+    p.setProperty('PULIZIA_ANNO', String(cur.anno));
+  }
+
+  // 6. i mesi che mancano, fino a 5 mesi avanti (il mese scorso non si ricrea)
+  for (let k = 0; k <= MESI_DOPO; k++) {
+    const m = spostaMese_(cur.anno, cur.mese, k);
+    if (foglioMese_(m.anno, m.mese)) continue;
+    if (ss.getSheetByName(nomeFoglio_(m.anno, m.mese)))
+      throw new Error('Il foglio "' + nomeFoglio_(m.anno, m.mese) + '" ha un anno sbagliato in B1: correggilo.');
+    creaMese_(m.anno, m.mese);
+  }
+  ordinaMesi_();
+
+  // 7. mesi che si possono scegliere in Buoni Pasto e Ferie per CT, link della Home
+  aggiornaSceltaMesi_(ss);
+}
+
+/** Blocca un mese: nomi e qualifiche diventano valori fissi (non cambiano piu se cambia Personale), foglio protetto. */
+function bloccaMese_(sh) {
+  if (bloccato_(sh)) return;
+  ['A8:C25', 'CS8:CS40'].forEach(a => { const r = sh.getRange(a); r.setValues(r.getValues()); });
+  const pr = sh.protect().setDescription(DESCR_BLOCCO);
+  pr.addEditor(Session.getEffectiveUser());
+  pr.removeEditors(pr.getEditors().filter(u => u.getEmail() !== Session.getEffectiveUser().getEmail()));
+  if (pr.canDomainEdit()) pr.setDomainEdit(false);
+}
+
+/** Crea "Servizio <mese> <aa>" per quell'anno copiando l'ultimo mese aperto, poi lo svuota e lo prepara. */
+function creaMese_(anno, mese) {
+  const ss = SpreadsheetApp.getActive();
+  const modelli = mesiAperti_().filter(x => !bloccato_(x.sh));
+  if (!modelli.length) throw new Error('Nessun foglio Servizio da usare come modello.');
+  const modello = modelli[modelli.length - 1].sh;
+  const sh = modello.copyTo(ss).setName(nomeFoglio_(anno, mese));
+  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => p.remove());
+  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => p.remove());
+  sh.getRange('B1').setValue(anno);
+  sh.getRange('B2').setValue(mese + 1);
+  sh.getRange('D8:AH40').clearContent();    // codici
+  sh.getRange('B27:C40').clearContent();    // rinforzi esterni scritti a mano
+  sh.getRange('D42:AH42').clearContent();   // lavori / note del turno
+  // i menu dei codici devono leggere le liste di QUESTO foglio (la copia punterebbe ancora al modello)
+  [[8, 18], [27, 14]].forEach(([da, n]) => {
+    for (let r = da; r < da + n; r++) {
+      sh.getRange(r, 4, 1, 31).setDataValidation(SpreadsheetApp.newDataValidation()
+        .requireValueInRange(sh.getRange(r, COL_LISTE, 1, N_LISTE), true).setAllowInvalid(true).build());
+    }
+  });
+  SpreadsheetApp.flush();
+  compilaSalti_(sh);
+  nascondiRigheServizio_(sh);
+  return sh;
+}
+
+/**
+ * Colonna A (gruppo salto): torna alla formula che lo prende da Personale (come nei mesi creati a mano;
+ * chi vuole lo cambia per quel mese dal menu). Poi SP nei giorni del proprio gruppo (righe 8-25, solo celle vuote).
+ */
+function compilaSalti_(sh) {
+  const colA = sh.getRange('A8:A25');
+  const menu = colA.getDataValidations();
+  colA.clearDataValidations();
+  const formule = [];
+  for (let r = 8; r <= 25; r++) {
+    formule.push(['=IF($C' + r + '="";"";IFERROR(INDEX(FILTER(Personale!$D$2:$D$54;Personale!$B$2:$B$54=$C' + r + ';' +
+      '(Personale!$E$2:$E$54="")+(Personale!$E$2:$E$54<=EOMONTH(DATE($B$1;$B$2;1);0));' +
+      '(Personale!$F$2:$F$54="")+(Personale!$F$2:$F$54>=DATE($B$1;$B$2;1)));1)&"";""))']);
+  }
+  colA.setFormulas(formule);
+  SpreadsheetApp.flush();
+  colA.setDataValidations(menu);
+  const a = colA.getDisplayValues();
+  const salto = sh.getRange('D6:AH6').getDisplayValues()[0];
+  const griglia = sh.getRange('D8:AH25').getValues();
+  let cambiato = false;
+  a.forEach((g, i) => {
+    if (!g[0]) return;
+    salto.forEach((s, c) => { if (s === g[0] && griglia[i][c] === '') { griglia[i][c] = 'SP'; cambiato = true; } });
+  });
+  if (cambiato) sh.getRange('D8:AH25').setValues(griglia);
+}
+
+/** Fogli Servizio in ordine di data, uno dopo l'altro, al posto del primo. */
+function ordinaMesi_() {
+  const ss = SpreadsheetApp.getActive();
+  const aperti = mesiAperti_();
+  if (!aperti.length) return;
+  const attivo = ss.getActiveSheet();
+  const inizio = Math.min.apply(null, aperti.map(x => x.sh.getIndex()));
+  aperti.forEach((x, i) => {
+    if (x.sh.getIndex() === inizio + i) return;
+    ss.setActiveSheet(x.sh);
+    ss.moveActiveSheet(inizio + i);
+  });
+  if (attivo) try { ss.setActiveSheet(attivo); } catch (e) {}
+}
+
+/**
+ * Elenco dei mesi presenti (Impostazioni E12:G23) e menu del mese in Buoni Pasto (Y1) e Ferie per CT (U1).
+ * E: "Dicembre 26" (si sceglie questo), F: "Dic 26" (nome breve, per le formule), G: gid (link della Home).
+ * Vale anche per gli archivi (ss = file dell'archivio).
+ */
+function aggiornaSceltaMesi_(ss) {
+  ss = ss || SpreadsheetApp.getActive();
+  const lista = ss.getRangeByName('MesiAperti');
+  if (!lista) return;
+  const imp = lista.getSheet(), r0 = lista.getRow(), c0 = lista.getColumn(), n = lista.getNumRows();
+  const tabella = imp.getRange(r0, c0, n, 3);
+  const aperti = mesiAperti_(ss).slice(-n);
+  imp.getRange(r0 - 1, c0, 1, 3).setValues([['Mesi nel file', 'Nome breve', 'gid']]).setFontWeight('bold');
+  tabella.clearContent();
+  tabella.setNumberFormat('@');   // "Dic 26" non deve diventare una data
+  if (aperti.length) tabella.offset(0, 0, aperti.length, 3)
+    .setValues(aperti.map(x => [sceltaMese_(x.anno, x.mese), breveMese_(x.anno, x.mese), String(x.sh.getSheetId())]));
+  const voci = aperti.map(x => sceltaMese_(x.anno, x.mese));
+  const regola = SpreadsheetApp.newDataValidation().requireValueInRange(lista, true).setAllowInvalid(false).build();
+  // mese proposto: il corrente (negli archivi l'ultimo presente)
+  const oggi = new Date();
+  const corrente = ss.getRangeByName('ArchivioAnno') ? voci[voci.length - 1] : sceltaMese_(oggi.getFullYear(), oggi.getMonth());
+  Object.keys(CELLE_MESE).forEach(nome => {
+    const sh = ss.getSheetByName(nome);
+    if (!sh) return;
+    const c = sh.getRange(CELLE_MESE[nome]);
+    const ora = c.getDisplayValue();
+    c.setNumberFormat('@').setDataValidation(regola);
+    if (voci.indexOf(ora) >= 0) return;
+    // vecchio valore senza anno ("Dicembre"): prende lo stesso mese con l'anno
+    const stesso = voci.filter(v => v.split(' ')[0] === ora);
+    c.setValue(stesso.length === 1 ? stesso[0] : (voci.indexOf(corrente) >= 0 ? corrente : voci[0] || ''));
+  });
+  SpreadsheetApp.flush();
+  try { nascondiGiorniFerie_(ss); nascondiRigheBuoni_(ss); nascondiRigheFerie_(ss); } catch (err) { console.error('Righe/colonne: ' + err); }
+}
+
+/* ---------- archivio dell'anno ---------- */
+
+/** File "Turno D <anno> - archivio": lo apre, o lo crea copiando questo file senza fogli Servizio. */
+function archivio_(anno) {
+  const p = PropertiesService.getScriptProperties(), k = 'ARCHIVIO_' + anno;
+  const id = p.getProperty(k);
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (err) { console.error('Archivio ' + anno + ' non trovato, lo ricreo: ' + err); } }
+  const ss = SpreadsheetApp.getActive();
+  const file = DriveApp.getFileById(ss.getId());
+  const cartelle = file.getParents();
+  const nome = 'Turno D ' + anno + ' - archivio';
+  const copia = cartelle.hasNext() ? file.makeCopy(nome, cartelle.next()) : file.makeCopy(nome);
+  const arch = SpreadsheetApp.openById(copia.getId());
+  mesiAperti_(arch).forEach(x => arch.deleteSheet(x.sh));
+  // un anno solo: l'anno e fisso, il menu dei mesi torna a tutti i 12 mesi
+  arch.getRangeByName('Anno').setValue(anno);
+  arch.setNamedRange('ArchivioAnno', arch.getRangeByName('Anno'));
+  const rinf = arch.getSheetByName('Rinforzi');
+  if (rinf) rinf.getRange('BE1').setValue(anno);
+  const st = arch.getSheetByName(FOGLIO_STORICO_RINF);
+  if (st && st.getLastRow() > 1) st.getRange(2, 1, st.getLastRow() - 1, 3).clearContent();   // i mesi ci sono tutti come fogli
+  p.setProperty(k, arch.getId());
+  avvisaAdmin_('🗄 Creato l\'archivio <b>' + anno + '</b>: i mesi chiusi del ' + anno + ' si copiano qui da soli.\n' + arch.getUrl());
+  return arch;
+}
+
+/** Copia un mese nell'archivio del suo anno, come valori fissi e protetto. Se c'era gia, lo sostituisce. */
+function archiviaMese_(sh) {
+  const anno = annoFoglio_(sh), mese = meseFoglio_(sh), nome = nomeFoglio_(anno, mese);
+  const arch = archivio_(anno);
+  unisciPersonale_(arch);
+  const vecchio = foglioMese_(anno, mese, arch);
+  if (vecchio) vecchio.setName(nome + ' (vecchio)');
+  const copia = sh.copyTo(arch).setName(nome);
+  const dati = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn());
+  copia.getRange(1, 1, dati.getNumRows(), dati.getNumColumns()).setValues(dati.getValues());
+  if (vecchio) arch.deleteSheet(vecchio);
+  const pr = copia.protect().setDescription(DESCR_BLOCCO);
+  pr.removeEditors(pr.getEditors().filter(u => u.getEmail() !== Session.getEffectiveUser().getEmail()));
+  if (pr.canDomainEdit()) pr.setDomainEdit(false);
+  // in ordine di mese, dove c'erano i fogli Servizio (dopo la Home)
+  const prima = mesiAperti_(arch).filter(x => x.mese < mese);
+  arch.setActiveSheet(copia);
+  arch.moveActiveSheet(prima.length ? prima[prima.length - 1].sh.getIndex() + 1 : 2);
+  aggiornaSceltaMesi_(arch);
+}
+
+/** Personale dell'archivio = Personale dell'archivio + chi c'e qui (stesso nome: vince questo file). Nessuno si perde. */
+function unisciPersonale_(arch) {
+  const qui = SpreadsheetApp.getActive().getSheetByName('Personale').getRange('A2:P54').getValues();
+  const shA = arch.getSheetByName('Personale'), rA = shA.getRange('A2:P54');
+  const la = rA.getValues().filter(r => String(r[1]).trim() !== '');
+  const pos = {};
+  la.forEach((r, i) => { pos[String(r[1]).trim()] = i; });
+  qui.forEach(r => {
+    const n = String(r[1]).trim();
+    if (!n) return;
+    if (n in pos) la[pos[n]] = r; else { pos[n] = la.length; la.push(r); }
+  });
+  const out = la.slice(0, 53);
+  while (out.length < 53) out.push(new Array(16).fill(''));
+  rA.setValues(out);
+}
+
+/* ---------- rinforzi dell'anno ---------- */
+
+/** Prima di togliere un mese: i suoi rinforzi (nome, data, codice) vanno nello storico, cosi il totale dell'anno resta. */
+function salvaRinforzi_(sh, anno, mese) {
+  const ss = SpreadsheetApp.getActive();
+  const st = storicoRinforzi_();
+  const rinforzo = {};
+  ss.getSheetByName('Codici').getRange('A2:F60').getValues()
+    .forEach(r => { if (r[0] !== '' && r[5] === true) rinforzo[String(r[0]).trim()] = true; });
+  const nomi = sh.getRange('C8:C25').getDisplayValues(), date = sh.getRange('D3:AH3').getValues()[0];
+  const cod = sh.getRange('D8:AH25').getDisplayValues();
+  const nuove = [];
+  nomi.forEach((n, i) => cod[i].forEach((c, j) => {
+    c = String(c).trim();
+    if (String(n[0]).trim() && rinforzo[c] && date[j] instanceof Date) nuove.push([String(n[0]).trim(), date[j], c]);
+  }));
+  // toglie quelle gia salvate per questo mese (se il passo viene ripetuto) e aggiunge le nuove
+  const ultima = st.getLastRow();
+  const vecchie = ultima > 1 ? st.getRange(2, 1, ultima - 1, 3).getValues() : [];
+  const tenute = vecchie.filter(r => r[0] !== '' && !(r[1] instanceof Date && r[1].getFullYear() === anno && r[1].getMonth() === mese));
+  const tutte = tenute.concat(nuove).sort((a, b) => a[1] - b[1]);
+  if (ultima > 1) st.getRange(2, 1, ultima - 1, 3).clearContent();
+  if (tutte.length) st.getRange(2, 1, tutte.length, 3).setValues(tutte);
+}
+
+function storicoRinforzi_() {
+  const ss = SpreadsheetApp.getActive();
+  let st = ss.getSheetByName(FOGLIO_STORICO_RINF);
+  if (!st) {
+    st = ss.insertSheet(FOGLIO_STORICO_RINF);
+    st.getRange('A1:C1').setValues([['Cognome e nome', 'Data', 'Codice']]).setFontWeight('bold');
+    st.getRange('B2:B').setNumberFormat('dd/MM/yyyy');
+    st.setFrozenRows(1);
+    st.hideSheet();
+  }
+  return st;
+}
+
+/** Anno del foglio Rinforzi (BE1: anno in corso; negli archivi, l'anno dell'archivio). */
+function annoRinforzi_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Rinforzi');
+  const v = sh ? Number(sh.getRange('BE1').getValue()) : 0;
+  return v > 2000 ? v : new Date().getFullYear();
+}
+
+/* ---------- 1 gennaio: pulizia ---------- */
+
+/** Toglie da Personale chi ha "Attivo al" prima del 1 gennaio (e il suo ID dalla tabella Telegram). */
+function puliziaAnno_(anno) {
+  const ss = SpreadsheetApp.getActive();
+  const inizio = new Date(anno, 0, 1);
+  const rng = ss.getSheetByName('Personale').getRange('A2:P54');
+  const righe = rng.getValues();
+  const via = [], tenute = [];
+  righe.forEach(r => {
+    if (String(r[1]).trim() === '') return;
+    if (r[5] instanceof Date && r[5] < inizio) via.push(String(r[1]).trim()); else tenute.push(r);
+  });
+  if (via.length) {
+    while (tenute.length < righe.length) tenute.push(new Array(16).fill(''));
+    rng.setValues(tenute);
+    try { idRighe_().forEach(x => { if (via.indexOf(x.nome) >= 0) idSvuota_(x.i); }); } catch (err) { console.error('Tabella Telegram: ' + err); }
+  }
+  // lo storico dei rinforzi tiene solo l'anno nuovo (quelli vecchi sono nell'archivio)
+  const st = storicoRinforzi_(), ultima = st.getLastRow();
+  if (ultima > 1) {
+    const v = st.getRange(2, 1, ultima - 1, 3).getValues().filter(r => r[1] instanceof Date && r[1].getFullYear() >= anno);
+    st.getRange(2, 1, ultima - 1, 3).clearContent();
+    if (v.length) st.getRange(2, 1, v.length, 3).setValues(v);
+  }
+  avvisaAdmin_('🧹 <b>Inizio ' + anno + '</b>: Personale pulito.' +
+    (via.length ? '\nTolti: ' + via.map(esc_).join(', ') : '\nNessuno da togliere.'));
+}
+
+/* ---------- avvisi all'amministratore ---------- */
+
+/**
+ * Messaggio privato agli admin: chi ha la spunta nella colonna "Admin" della tabella Telegram (Impostazioni).
+ * Se nessuno ha la spunta, all'ID nella proprieta ADMIN_CHAT. Mai nel canale.
+ */
+function avvisaAdmin_(testo) {
+  console.log(testo);
+  log_('Avviso', '', 'Messaggio privato agli admin', '', '', testo.replace(/<[^>]+>/g, ''));
+  admin_().forEach(chat => { try { telegram_(chat, testo, false); } catch (err) { console.error('Avviso admin: ' + err); } });
+}
+
+/** ID Telegram degli admin. */
+function admin_() {
+  let ids = [];
+  try { ids = idRighe_().filter(x => x.admin && x.id).map(x => x.id); } catch (err) {}
+  const riserva = PropertiesService.getScriptProperties().getProperty('ADMIN_CHAT');
+  return ids.length ? ids : riserva ? [riserva] : [];
+}
+function eAdmin_(id) { return admin_().indexOf(String(id)) >= 0; }
+
+/**
+ * Colonna "Admin" accanto alla tabella Telegram (Impostazioni), con le caselle da spuntare.
+ * La prima volta spunta chi c'era in ADMIN_CHAT. Poi ai comandi del bot degli admin aggiunge /listone, /controllo, /prova.
+ */
+function preparaAdmin_() {
+  const t = tabellaId_(), col = t.offset(0, 3, t.getNumRows(), 1);
+  t.offset(-1, 3, 1, 1).setValue('Admin (avvisi e comandi)').setFontWeight('bold');
+  col.setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  const v = col.getValues();
+  if (!v.some(r => r[0] === true)) {
+    const riserva = PropertiesService.getScriptProperties().getProperty('ADMIN_CHAT');
+    const r = idRighe_().find(x => x.id && x.id === riserva);
+    if (r) col.getCell(r.i + 1, 1).setValue(true);
+  }
+  SpreadsheetApp.flush();
+  comandiAdmin_();
+}
+
+/** Nel menu dei comandi del bot, nella chat di ogni admin: anche /listone, /controllo, /prova. */
+function comandiAdmin_() {
+  admin_().forEach(id => tg_('setMyCommands', { scope: { type: 'chat', chat_id: Number(id) }, commands: [
+    { command: 'ferie', description: 'Scegli i turni di ferie' },
+    { command: 'listone', description: 'Admin: invia ora il listone nel canale' },
+    { command: 'controllo', description: 'Admin: controllo completo del Turno D' },
+    { command: 'prova', description: 'Admin: apri la compilazione ferie per 2 ore' },
+  ] }));
+}
+
+/** Comandi degli admin in chat privata. true se il messaggio era un comando admin. */
+function comandoAdmin_(m) {
+  const cmd = (String(m.text || '').match(/^\/(listone|controllo|prova)\b/i) || [])[1];
+  if (!cmd) return false;
+  const chat = m.chat.id;
+  if (!eAdmin_(m.from.id)) { tg_('sendMessage', { chat_id: chat, text: 'Comando riservato agli admin.' }); return true; }
+  const c = cmd.toLowerCase();
+  if (c === 'listone') {
+    let esito;
+    try { esito = inviaListone() ? '✅ Listone inviato nel canale.' : '❌ Non inviato: ' + (SpreadsheetApp.getActive().getRangeByName('StatoListone').getDisplayValue() || 'listone vuoto'); }
+    catch (err) { esito = '❌ Non inviato: ' + err; }
+    telegram_(chat, esc_(esito), false);
+  } else if (c === 'controllo') {
+    const r = controlli_();
+    scriviControllo_(r);
+    const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
+    telegram_(chat, male.length
+      ? '🩺 <b>' + male.length + ' punti da guardare</b>\n' + male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(String(x[2]).slice(0, 300))).join('\n')
+      : '🩺 Tutto a posto (' + r.length + ' controlli).', false);
+  } else {
+    apriFeriePerProva();
+    telegram_(chat, '🧪 Compilazione ferie aperta per 2 ore (per tutti). Scrivi /ferie per il calendario. Le L messe sono vere.', false);
+  }
+  return true;
+}
+
+/* =====================================================================
+ * CONVERSIONE (una volta sola): il file "Turno D 2026" diventa il file continuo "Turno D".
+ * Si puo rilanciare se si ferma per il limite di tempo: riparte da dove serve.
+ * ===================================================================== */
+function convertiInFileContinuo() {
+  const ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties();
+  const annoFile = Number(ss.getRangeByName('Anno').getValue()) || new Date().getFullYear();
+
+  // copia di sicurezza, una volta sola, prima di toccare qualcosa
+  if (!p.getProperty('BACKUP_CONVERSIONE')) {
+    const f = DriveApp.getFileById(ss.getId()), cartelle = f.getParents();
+    const nomeB = ss.getName() + ' - backup prima del file continuo';
+    const b = cartelle.hasNext() ? f.makeCopy(nomeB, cartelle.next()) : f.makeCopy(nomeB);
+    p.setProperty('BACKUP_CONVERSIONE', b.getId());
+  }
+  // avvisi del cambio mese e dell'archivio: in privato a te (il primo ID noto di Ferie.gs), se non e gia impostato
+  if (!p.getProperty('ADMIN_CHAT') && typeof ID_INIZIALI !== 'undefined' && ID_INIZIALI.length) p.setProperty('ADMIN_CHAT', ID_INIZIALI[0][1]);
+
+  // celle di appoggio: devono essere libere (o gia nostre)
+  const libera = (foglio, a, atteso) => {
+    const c = ss.getSheetByName(foglio).getRange(a), f = c.getFormula(), v = c.getDisplayValue();
+    if ((f || v) && f !== atteso) throw new Error('La cella ' + foglio + '!' + a + ' non e libera (' + (f || v) + '). Dimmi quale cella usare.');
+    return c;
+  };
+  const AIUTI = {
+    home: ['Home', 'O4', '=IFERROR(INDIRECT($O$3&"B1");YEAR(TODAY()))'],
+    buoni: ['Buoni Pasto', 'CI2', '=IFERROR(INDIRECT("\'Servizio "&MeseBuoni&"\'!B1");YEAR(TODAY()))'],
+    ferie: ['Ferie per CT', 'BQ2', '=IFERROR(INDIRECT("\'Servizio "&MeseFerie&"\'!B1");YEAR(TODAY()))'],
+    rinf: ['Rinforzi', 'BE1', '=YEAR(TODAY())'],
+  };
+  Object.keys(AIUTI).forEach(k => libera(AIUTI[k][0], AIUTI[k][1], AIUTI[k][2]));
+  const imp = ss.getSheetByName('Impostazioni');
+  if (!ss.getRangeByName('MesiAperti')) {
+    const r = imp.getRange('E11:E23');
+    if (r.getDisplayValues().some(x => x[0] !== '')) throw new Error('Impostazioni E11:E23 non e vuoto: serve per l\'elenco dei mesi presenti.');
+    imp.getRange('E11').setValue('Mesi nel file').setFontWeight('bold');
+    ss.setNamedRange('MesiAperti', imp.getRange('E12:E23'));
+  }
+
+  // 1. ogni foglio Servizio prende il suo anno in B1, e le sue formule usano B1 invece di Anno
+  mesiAperti_().forEach(x => {
+    if (!(Number(x.sh.getRange('B1').getValue()) > 2000)) {
+      x.sh.getRange('B1').setValue(annoFile).setNote('Anno di questo foglio (lo scrive lo script quando crea il mese).');
+      x.sh.getRange('A1').setValue('Anno');
+    }
+    sostituisciAnno_(x.sh, '$B$1', []);
+  });
+
+  // 2. Home: mese del prossimo turno senza controllo dell'anno; l'anno viene dal foglio del mese
+  const home = ss.getSheetByName('Home');
+  home.getRange('O1').setFormula('=IF(ISNUMBER(Listone!BM1);MONTH(Listone!BM1);MONTH(TODAY()))');
+  home.getRange('O4').setFormula(AIUTI.home[2]);
+  sostituisciAnno_(home, '$O$4', ['O1', 'O4']);
+
+  // 3. Buoni Pasto e Ferie per CT: l'anno e quello del mese scelto
+  ss.getSheetByName('Buoni Pasto').getRange('CI2').setFormula(AIUTI.buoni[2]);
+  sostituisciAnno_(ss.getSheetByName('Buoni Pasto'), '$CI$2', ['CI2']);
+  ss.getSheetByName('Ferie per CT').getRange('BQ2').setFormula(AIUTI.ferie[2]);
+  sostituisciAnno_(ss.getSheetByName('Ferie per CT'), '$BQ$2', ['BQ2']);
+
+  // 4. Rinforzi: anno in corso, mesi presenti + storico dei mesi gia tolti
+  storicoRinforzi_();
+  const rinf = ss.getSheetByName('Rinforzi');
+  rinf.getRange('BE1').setFormula(AIUTI.rinf[2]);
+  sostituisciAnno_(rinf, '$BE$1', ['BE1']);
+  rinf.getRange('BA4').setFormula('=ARRAYFORMULA(LET(yr;$BE$1;R;FILTER(CodCodice;CodRinforzo=TRUE);' +
+    'f;LAMBDA(s;IFERROR(LET(sv;"\'Servizio "&s&"\'!";n;INDIRECT(sv&"C8:C25");c;INDIRECT(sv&"D8:AH25");d;INDIRECT(sv&"D3:AH3");' +
+    'ok;(n<>"")*(c<>"")*ISNUMBER(MATCH(c;R;0))*(IFERROR(YEAR(d);0)=yr);' +
+    'HSTACK(TOCOL(IF(ok;n;NA());2);TOCOL(IF(ok;d;NA());2);TOCOL(IF(ok;c;NA());2)));HSTACK("";"";"")));' +
+    'st;IFERROR(FILTER(\'' + FOGLIO_STORICO_RINF + '\'!A2:C;IFERROR(YEAR(\'' + FOGLIO_STORICO_RINF + '\'!B2:B);0)=yr);HSTACK("";"";""));' +
+    'REDUCE(VSTACK(HSTACK("";"";"");st);Mesi;LAMBDA(a;s;VSTACK(a;f(s))))))');
+
+  // 5. Listone: il foglio del giorno scelto deve esserci ed essere dell'anno giusto
+  const lis = ss.getSheetByName('Listone');
+  lis.getRange('BM3').setFormula('=IF(BM1="";"";LET(s;"\'Servizio "&INDEX(Mesi;MONTH(BM1))&"\'!";IF(IFERROR(INDIRECT(s&"B1");0)=YEAR(BM1);s;"")))');
+  lis.getRange('BM5').setFormula('=IF(BM1="";"";IF(BM3="";"Il turno del "&TEXT(BM1;"dd/mm/yyyy")&" non è nei mesi del file (mese scorso, mese corrente e 5 mesi avanti).";' +
+    'IF(BM4="";"Il "&TEXT(BM1;"dd/mm/yyyy")&" il turno "&Turno&" non è in servizio: scegli un giorno di turno nella Home (Data listone).";"")))');
+  sostituisciAnno_(lis, 'YEAR($BM$1)', ['BM3', 'BM5']);   // il resto del Listone: l'anno del turno mostrato
+
+  // 6. Anno in Impostazioni: ora e solo l'anno in corso (per le formule rimaste)
+  imp.getRange('B4').setFormula('=YEAR(TODAY())');
+  imp.getRange('C4').setValue('Anno in corso (automatico). Ogni foglio Servizio ha il suo anno in B1.');
+
+  // 7. stato degli invii, prima di togliere mesi (cosi non partono messaggi "aggiornato" finti)
+  if (!p.getProperty('IMPRONTA_FERIE_MESI')) p.setProperty('IMPRONTA_FERIE_MESI', JSON.stringify(improntaFerie_()));
+  const vecchiRinf = p.getProperty('ELENCO_RINFORZI');
+  if (vecchiRinf && !p.getProperty('ELENCO_RINFORZI_' + annoFile)) p.setProperty('ELENCO_RINFORZI_' + annoFile, vecchiRinf);
+
+  // 8. i mesi: archivio dei mesi passati, mesi nuovi fino a 5 avanti
+  SpreadsheetApp.flush();
+  aggiornaMesi_(new Date(), false);
+  SpreadsheetApp.flush();
+  p.setProperty('IMPRONTA_FERIE_MESI', JSON.stringify(improntaFerie_()));
+  p.setProperty('ELENCO_RINFORZI_' + new Date().getFullYear(), JSON.stringify(elencoRinforzi_()));
+
+  // 9. nomi dei fogli con l'anno e formule che li cercano
+  rinominaFogli_(ss);
+
+  // 10. il file non e piu di un anno solo
+  if (/^Turno D \d{4}$/.test(ss.getName())) ss.rename('Turno D');
+  p.setProperty('FILE_CONTINUO', '1');
+  try { ss.toast('Fatto: ora il file e continuo. Controlla i fogli Servizio e l\'archivio.', 'Turno D', 15); } catch (e) {}
+}
+
+/** Nelle formule del foglio sostituisce il nome Anno (fuori dalle virgolette) con "con". Salta le celle in "salta". */
+function sostituisciAnno_(sh, con, salta) {
+  const rng = sh.getDataRange(), f = rng.getFormulas();
+  const no = {};
+  salta.forEach(a => { const c = sh.getRange(a); no[c.getRow() + ',' + c.getColumn()] = true; });
+  const cambi = [];
+  f.forEach((riga, i) => riga.forEach((x, j) => {
+    if (!x || x.indexOf('Anno') < 0 || no[(i + 1) + ',' + (j + 1)]) return;
+    const parti = x.split('"');
+    for (let k = 0; k < parti.length; k += 2) parti[k] = parti[k].replace(/(^|[^A-Za-z0-9_.!$])Anno(?![A-Za-z0-9_])/g, (x, prima) => prima + con);
+    const nuova = parti.join('"');
+    if (nuova !== x) cambi.push([sh.getRange(i + 1, j + 1), nuova]);
+  }));
+  // le celle con un menu rigido (es. colonna A, gruppo salto: D1-D8) rifiutano una formula che da vuoto:
+  // si toglie il menu, si scrive la formula, poi si rimette il menu com'era
+  const menu = cambi.map(([c]) => c.getDataValidation());
+  cambi.forEach(([c], k) => { if (menu[k]) c.clearDataValidations(); });
+  cambi.forEach(([c, nuova]) => c.setFormula(nuova));
+  if (menu.some(Boolean)) {
+    SpreadsheetApp.flush();
+    cambi.forEach(([c], k) => { if (menu[k]) c.setDataValidation(menu[k]); });
+  }
+}
+
+/* =====================================================================
+ * NOMI DEI FOGLI CON L'ANNO ("Servizio Gen 27") - si puo rieseguire quando si vuole.
+ * Rinomina i fogli Servizio del file e degli archivi e aggiorna le formule che li cercano.
+ * ===================================================================== */
+function rinominaFogli_(ss) {
+  ss = ss || SpreadsheetApp.getActive();
+  mesiAperti_(ss).forEach(x => {
+    const nome = nomeFoglio_(x.anno, x.mese);
+    if (x.sh.getName() !== nome) x.sh.setName(nome);
+  });
+  formuleNomiFogli_(ss);
+  aggiornaSceltaMesi_(ss);
+}
+
+/** Le formule che costruiscono il nome di un foglio Servizio. Ogni passo controlla se e gia fatto. */
+function formuleNomiFogli_(ss) {
+  const F = "Impostazioni!$F$12:$F$23", G = "Impostazioni!$G$12:$G$23";
+  const metti = (foglio, a, formula) => {
+    const sh = ss.getSheetByName(foglio);
+    if (sh && sh.getRange(a).getFormula() !== formula) sh.getRange(a).setFormula(formula);
+  };
+  /** Sostituisce un pezzo di testo nelle formule di un foglio (solo dove c'e). */
+  const sostituisci = (foglio, da, a) => {
+    const sh = ss.getSheetByName(foglio);
+    if (!sh) return;
+    const rng = sh.getDataRange(), f = rng.getFormulas();
+    f.forEach((riga, i) => riga.forEach((x, j) => {
+      if (x && x.indexOf(da) >= 0) sh.getRange(i + 1, j + 1).setFormula(x.split(da).join(a));
+    }));
+  };
+
+  // Buoni Pasto e Ferie per CT: il mese scelto ("Dicembre 26") -> nome breve ("Dic 26") del foglio
+  metti('Buoni Pasto', 'CI1', '=IFERROR(INDEX(' + F + ';MATCH($Y$1;MesiAperti;0));"")');
+  metti('Ferie per CT', 'BQ1', '=IFERROR(INDEX(' + F + ';MATCH($U$1;MesiAperti;0));"")');
+  sostituisci('Buoni Pasto', 'MATCH(MeseBuoni;Mesi;0)', 'MATCH(LEFT(MeseBuoni;3);Mesi;0)');
+  sostituisci('Ferie per CT', 'MATCH(MeseFerie;Mesi;0)', 'MATCH(LEFT(MeseFerie;3);Mesi;0)');
+  [['Buoni Pasto', 'CI2'], ['Ferie per CT', 'BQ2']].forEach(([n, a]) => { const sh = ss.getSheetByName(n); if (sh) sh.getRange(a).setNumberFormat('0'); });
+
+  // Home: foglio del mese del prossimo turno, con l'anno; link ai 7 mesi presenti
+  metti('Home', 'O5', '=INDEX(Mesi;$O$1)&" "&TEXT(MOD(IF(ISNUMBER(Listone!BM1);YEAR(Listone!BM1);YEAR(TODAY()));100);"00")');
+  metti('Home', 'O3', '="\'Servizio "&$O$5&"\'!"');
+  metti('Home', 'B28', '=IFERROR(HYPERLINK("#gid="&INDEX(' + G + ';MATCH($O$5;' + F + ';0));"→  Servizio "&$O$5);"→  Servizio "&$O$5)');
+  const home = ss.getSheetByName('Home');
+  if (home) {
+    const link = [];
+    for (let k = 1; k <= 12; k++) link.push(k <= MESI_PRIMA + 1 + MESI_DOPO
+      ? '=IFERROR(IF(INDEX(' + F + ';' + k + ')="";"";HYPERLINK("#gid="&INDEX(' + G + ';' + k + ');INDEX(' + F + ';' + k + ')));"")' : '');
+    const r = home.getRange('B24:M24');
+    if (r.getFormulas()[0].join('|') !== link.join('|')) { r.clearContent(); r.setFormulas([link]); }
+  }
+
+  // Listone: il foglio del giorno scelto, con l'anno
+  metti('Listone', 'BM3', '=IF(BM1="";"";LET(s;"\'Servizio "&INDEX(Mesi;MONTH(BM1))&" "&TEXT(MOD(YEAR(BM1);100);"00")&"\'!";IF(IFERROR(INDIRECT(s&"B1");0)=YEAR(BM1);s;"")))');
+
+  // Rinforzi: i fogli presenti (nome breve da Impostazioni F) invece dei 12 mesi
+  sostituisci('Rinforzi', ';Mesi;LAMBDA(a;s;', ';FILTER(' + F + ';' + F + '<>"");LAMBDA(a;s;');
+  // i mesi senza rinforzi davano righe #REF! in fondo: errori -> vuoto
+  const rinf = ss.getSheetByName('Rinforzi');
+  if (rinf) {
+    const f = rinf.getRange('BA4').getFormula(), coda = ';LAMBDA(a;s;VSTACK(a;f(s))))))';
+    if (f.indexOf('IFERROR(REDUCE(') < 0 && f.slice(-coda.length) === coda)
+      rinf.getRange('BA4').setFormula(f.replace('REDUCE(VSTACK(', 'IFERROR(REDUCE(VSTACK(').slice(0, -2) + ';""))');
+  }
+}
+
+/** Rinomina e aggiorna anche gli archivi gia creati (proprieta ARCHIVIO_<anno>). */
+function rinominaArchivi_() {
+  const p = PropertiesService.getScriptProperties().getProperties();
+  Object.keys(p).filter(k => /^ARCHIVIO_\d{4}$/.test(k)).forEach(k => {
+    try { rinominaFogli_(SpreadsheetApp.openById(p[k])); }
+    catch (err) { console.error('Archivio ' + k + ': ' + err); }
+  });
+}
+
+/* =====================================================================
+ * DOPO OGNI AGGIORNAMENTO DEL CODICE: esegui "aggiornaTurnoD" (una volta). Fa tutto in ordine:
+ * nomi dei fogli con l'anno (anche negli archivi), mesi, trigger, webhook del bot, controllo completo.
+ * Si puo rieseguire quando si vuole: non manda messaggi nel canale.
+ * ===================================================================== */
+function aggiornaTurnoD() {
+  const ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties();
+  foglioLog_();   // "Registro ferie" diventa "Log"
+  // firma dei buoni pasto: dal codice alle Proprieta script (il codice va su GitHub). SalvaFirma.gs si usa una volta sola.
+  if (typeof FIRMA_PNG !== 'undefined' && FIRMA_PNG && !p.getProperty('FIRMA_PNG')) p.setProperty('FIRMA_PNG', FIRMA_PNG);
+  rigaMiniApp_();   // riga "URL Mini App" in Impostazioni (pagina ferie su Cloudflare)
+  rinominaFogli_(ss);
+  rinominaArchivi_();
+  aggiornaMesi_(new Date(), false);
+  p.setProperty('GIORNO_UNO', Utilities.formatDate(new Date(), TZ, 'yyyy-MM'));
+  // il turno appena finito (se c'e) l'ha gia gestito la versione di prima: niente doppioni nel canale
+  const fin = turnoFinito_(new Date());
+  if (fin && !p.getProperty('FINE_TURNO')) p.setProperty('FINE_TURNO', fin.chiave);
+  installaTrigger();
+  if (/\/exec$/.test(regole_().url)) impostaWebhook();
+  preparaAdmin_();
+  menuPerTutti_();   // bottone "Ferie" di ognuno con l'indirizzo giusto (Google o Cloudflare)
+  verificaTutto();
+}
+
+/* =====================================================================
+ * CONTROLLO COMPLETO
+ * verificaTutto (menu): scrive il risultato nel foglio "Log" (tipo "Controllo").
+ * controlloSalute_ (ogni giorno alle 7, dal controllo orario): stesso controllo; se qualcosa non va
+ * avvisa l'amministratore in privato su Telegram.
+ * ===================================================================== */
+function verificaTutto() {
+  const r = controlli_();
+  scriviControllo_(r);
+  const male = r.filter(x => x[0] !== 'OK').length;
+  try { SpreadsheetApp.getActive().toast(male ? male + ' punti da guardare: vedi il foglio "Log".' : 'Tutto a posto.', 'Controllo completo', 10); } catch (e) {}
+  return r;
+}
+
+function controlloSalute_() {
+  const ora = new Date();
+  if (Number(Utilities.formatDate(ora, TZ, 'H')) < 7) return;
+  const p = PropertiesService.getScriptProperties(), oggi = Utilities.formatDate(ora, TZ, 'yyyy-MM-dd');
+  if (p.getProperty('SALUTE_GIORNO') === oggi) return;
+  p.setProperty('SALUTE_GIORNO', oggi);
+  const r = controlli_();
+  scriviControllo_(r, true);
+  const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
+  if (male.length) avvisaAdmin_('🩺 <b>Controllo del Turno D</b>: ' + male.length + ' punti da guardare\n' +
+    male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(x[2])).join('\n'));
+}
+
+/**
+ * Il controllo nel foglio Log: tutte le righe se richiesto a mano (menu, aggiornaTurnoD, /controllo),
+ * solo i problemi (o una riga "tutto a posto") per quello automatico di ogni mattina.
+ */
+function scriviControllo_(r, soloProblemi) {
+  const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
+  const righe = soloProblemi ? male : r;
+  righe.forEach(x => log_('Controllo', x[0], x[1], '', '', x[2]));
+  if (soloProblemi && !male.length) log_('Controllo', 'OK', 'Controllo del mattino', '', '', 'Tutto a posto (' + r.length + ' controlli)');
+  // il vecchio foglio "Controllo" non serve piu
+  const vecchio = SpreadsheetApp.getActive().getSheetByName('Controllo');
+  if (vecchio) try { SpreadsheetApp.getActive().deleteSheet(vecchio); } catch (err) {}
+}
+
+/* ---------- foglio Log: ferie, controlli, listone, cambio mese, avvisi agli admin ---------- */
+
+const LOG_TITOLI = ['Quando', 'Tipo', 'Esito', 'Nome / cosa', 'Giorno', 'Turno', 'Dettaglio'];
+const LOG_MAX = 5000;   // righe tenute: le piu vecchie si tolgono
+
+/** Il foglio Log. La prima volta: rinomina "Registro ferie" in "Log" (le righe di prima restano, tipo "Ferie"). */
+function foglioLog_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Log');
+  if (sh) { filtroLog_(sh); return sh; }
+  const vecchio = ss.getSheetByName('Registro ferie');
+  if (vecchio) {
+    sh = vecchio.setName('Log');
+    sh.insertColumnsBefore(2, 2);   // Quando | Tipo | Esito | Nome | Giorno | Turno | Azione
+    const n = sh.getLastRow() - 1;
+    if (n > 0) sh.getRange(2, 2, n, 1).setValue('Ferie');
+  } else {
+    sh = ss.insertSheet('Log', ss.getSheets().length);
+  }
+  sh.getRange(1, 1, 1, LOG_TITOLI.length).setValues([LOG_TITOLI]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.getRange('A2:A').setNumberFormat('dd/MM/yyyy HH:mm');
+  sh.getRange('E2:E').setNumberFormat('ddd dd/MM/yyyy');
+  [140, 90, 95, 220, 120, 80, 600].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.getRange('G2:G').setWrap(true);
+  const c = sh.getRange('C2:C');
+  sh.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ERRORE').setBackground('#f8d0d0').setRanges([c]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ATTENZIONE').setBackground('#fff0c2').setRanges([c]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('OK').setBackground('#d9f2d9').setRanges([c]).build(),
+  ]);
+  filtroLog_(sh);
+  return sh;
+}
+
+/** Filtro sulle colonne A:G (colonne intere, cosi vale anche per le righe nuove): si filtra per Tipo, Esito, Nome... */
+function filtroLog_(sh) {
+  if (!sh.getFilter()) sh.getRange('A:G').createFilter();
+}
+
+/** Una riga nel Log. tipo: Ferie | Controllo | Listone | Mese | Avviso. */
+function log_(tipo, esito, nome, giorno, turno, dettaglio) {
+  try {
+    const sh = foglioLog_();
+    sh.appendRow([new Date(), tipo, esito || '', nome || '', giorno || '', turno || '', String(dettaglio || '').slice(0, 2000)]);
+    if (sh.getLastRow() > LOG_MAX + 200) sh.deleteRows(2, sh.getLastRow() - 1 - LOG_MAX);
+  } catch (err) { console.error('Log: ' + err); }
+}
+
+/** Tutti i controlli: [esito, cosa, dettaglio], esito = OK | ATTENZIONE | ERRORE | INFO. */
+function controlli_() {
+  const out = [], ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties(), ora = new Date();
+  const add = (esito, cosa, dett) => out.push([esito, cosa, dett || '']);
+  const prova = (cosa, f) => { try { f(); } catch (err) { add('ERRORE', cosa, 'Il controllo si e fermato: ' + err); } };
+
+  // 1. proprieta
+  prova('Proprieta script', () => {
+    const manca = ['TELEGRAM_TOKEN', 'TELEGRAM_CHAT', 'ADMIN_CHAT'].filter(k => !p.getProperty(k));
+    add(manca.length ? 'ERRORE' : 'OK', 'Proprieta script', manca.length ? 'Mancano: ' + manca.join(', ') : 'TELEGRAM_TOKEN, TELEGRAM_CHAT, ADMIN_CHAT presenti');
+  });
+
+  // 2. bot e canale
+  let bot = null;
+  prova('Bot Telegram', () => {
+    const me = tg_('getMe', {});
+    if (!me.ok) { add('ERRORE', 'Bot Telegram', 'getMe non risponde: ' + JSON.stringify(me)); return; }
+    bot = me.result;
+    add('OK', 'Bot Telegram', '@' + bot.username);
+  });
+  prova('Canale', () => {
+    if (!bot) return;
+    const c = tg_('getChat', { chat_id: chatGruppo_() });
+    const m = tg_('getChatMember', { chat_id: chatGruppo_(), user_id: bot.id });
+    const st = m.ok ? m.result.status : '?';
+    const pubblica = m.ok && (m.result.status === 'creator' || m.result.can_post_messages !== false);
+    add(c.ok && st === 'administrator' && pubblica ? 'OK' : 'ERRORE', 'Canale',
+      (c.ok ? (c.result.title || c.result.id) : 'non trovato: ' + JSON.stringify(c)) + ' · bot: ' + st + (pubblica ? ', puo pubblicare' : ', NON puo pubblicare'));
+  });
+  prova('Admin', () => {
+    const ids = admin_();
+    if (!ids.length) { add('ERRORE', 'Admin', 'Nessun admin: spunta la colonna "Admin" nella tabella Telegram di Impostazioni'); return; }
+    const righe = idRighe_();
+    ids.forEach(a => {
+      const c = tg_('getChat', { chat_id: a }), r = righe.find(x => x.id === a);
+      add(c.ok ? 'OK' : 'ATTENZIONE', 'Admin ' + (r && r.nome ? r.nome : a), c.ok ? 'Riceve gli avvisi in privato' : 'Il bot non gli puo scrivere: deve premere Avvia nella chat del bot');
+    });
+  });
+
+  // 3. webhook
+  prova('Webhook', () => {
+    const url = regole_().url;
+    if (!webhookAttivo_()) { add('ERRORE', 'Webhook', 'Non attivo: /nota e il bot delle ferie non rispondono subito. Esegui impostaWebhook.'); return; }
+    const w = tg_('getWebhookInfo', {});
+    if (!w.ok) { add('ERRORE', 'Webhook', JSON.stringify(w)); return; }
+    const r = w.result, giusto = r.url && r.url.indexOf(url + '?s=') === 0;
+    const errRecente = r.last_error_date && Date.now() / 1000 - r.last_error_date < 86400;
+    add(!giusto ? 'ERRORE' : errRecente || r.pending_update_count > 5 ? 'ATTENZIONE' : 'OK', 'Webhook',
+      (giusto ? 'Collegato a questa app web' : 'Collegato a un altro indirizzo: ' + String(r.url).split('?')[0]) +
+      ' · in coda: ' + r.pending_update_count +
+      (r.last_error_date ? ' · ultimo errore ' + Utilities.formatDate(new Date(r.last_error_date * 1000), TZ, 'dd/MM HH:mm') + ': ' + r.last_error_message : ' · nessun errore'));
+  });
+  prova('Mini App su Cloudflare', () => {
+    const rg = regole_();
+    if (!rg.miniApp) { add('INFO', 'Mini App su Cloudflare', 'Non usata: la pagina ferie la serve Google (riga "URL Mini App" vuota)'); return; }
+    if (!/^https:\/\/[^\s?#]+$/.test(rg.miniApp)) { add('ERRORE', 'Mini App su Cloudflare', 'Indirizzo non valido in Impostazioni: ' + rg.miniApp); return; }
+    const pag = UrlFetchApp.fetch(rg.miniApp, { muteHttpExceptions: true, followRedirects: true });
+    const giusta = pag.getResponseCode() === 200 && pag.getContentText().indexOf('Ferie Turno D') >= 0;
+    const api = /\/exec$/.test(rg.url) ? UrlFetchApp.fetch(rg.url + '?api=1', { method: 'post', contentType: 'text/plain', payload: '{"azione":"ping"}', muteHttpExceptions: true, followRedirects: true }) : null;
+    let ping = false;
+    try { ping = !!(api && JSON.parse(api.getContentText()).ok); } catch (err) {}
+    add(giusta && ping ? 'OK' : 'ERRORE', 'Mini App su Cloudflare',
+      (giusta ? 'Pagina ok' : 'La pagina risponde ' + pag.getResponseCode() + ' o non e quella delle ferie') +
+      ' · ' + (ping ? 'collegamento al foglio ok' : 'il foglio non risponde alla pagina: pubblica una Nuova versione'));
+  });
+  prova('App web', () => {
+    const url = regole_().url;
+    if (!/\/exec$/.test(url)) { add('ERRORE', 'App web (Mini App)', 'Manca l\'URL in Impostazioni (riga "URL app web")'); return; }
+    const tpl = HtmlService.createTemplateFromFile('MiniApp'); tpl.u = ''; tpl.k = ''; tpl.stato = 'null'; tpl.evaluate();
+    // la versione PUBBLICATA (non quella dell'editor): se ha un errore, Google risponde 200 con una pagina di errore
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+    const pagina = r.getContentText();
+    const rotta = /SyntaxError|ReferenceError|TypeError|Script function not found|Funzione script non trovata|has already been declared/i.exec(pagina);
+    const giusta = pagina.indexOf('Ferie Turno D') >= 0;
+    add(r.getResponseCode() === 200 && giusta && !rotta ? 'OK' : 'ERRORE', 'App web pubblicata (bot e Mini App)',
+      r.getResponseCode() !== 200 ? 'Risponde ' + r.getResponseCode()
+        : rotta ? 'La versione pubblicata ha un errore (' + rotta[0] + '): Gestisci deployment > Modifica > Nuova versione'
+        : giusta ? 'Risponde 200 · pagina MiniApp ok'
+        : 'Risponde con una pagina diversa dalla Mini App: pubblica una Nuova versione');
+    const segreto = p.getProperty('WEBHOOK_SEGRETO');
+    if (segreto) {
+      const post = UrlFetchApp.fetch(url + '?s=' + segreto, { method: 'post', contentType: 'application/json', payload: '{}', muteHttpExceptions: true, followRedirects: true });
+      const t = post.getContentText(), err = /SyntaxError|ReferenceError|TypeError|Script function not found|Funzione script non trovata|has already been declared/i.exec(t);
+      add(post.getResponseCode() === 200 && !err ? 'OK' : 'ERRORE', 'Bot (doPost pubblicato)',
+        err ? 'La versione pubblicata non parte (' + err[0] + '): Gestisci deployment > Modifica > Nuova versione' : 'Risponde ' + post.getResponseCode());
+    }
+  });
+
+  // 4. trigger
+  prova('Trigger', () => {
+    const conta = {};
+    ScriptApp.getProjectTriggers().forEach(t => { conta[t.getHandlerFunction()] = (conta[t.getHandlerFunction()] || 0) + 1; });
+    const attesi = { controlloFineTurno: 2, lavoriMattino: 1, avvisiOrari: 1, bottoneHome: 1 };
+    delete conta.riprovaListone;   // tentativo del listone a +5 minuti: c'e solo quando serve
+    const male = Object.keys(attesi).filter(k => (conta[k] || 0) !== attesi[k]).map(k => k + ' ' + (conta[k] || 0) + ' invece di ' + attesi[k]);
+    const extra = Object.keys(conta).filter(k => !(k in attesi));
+    add(male.length ? 'ERRORE' : extra.length ? 'ATTENZIONE' : 'OK', 'Trigger di questo progetto',
+      (male.length ? male.join('; ') + ' (esegui installaTrigger)' : 'Tutti presenti') + (extra.length ? ' · in piu: ' + extra.join(', ') : ''));
+  });
+
+  // 5. mesi del file
+  prova('Mesi', () => {
+    const aperti = mesiAperti_(ss), cur = { anno: ora.getFullYear(), mese: ora.getMonth() };
+    const manca = [];
+    for (let k = 0; k <= MESI_DOPO; k++) { const m = spostaMese_(cur.anno, cur.mese, k); if (!foglioMese_(m.anno, m.mese)) manca.push(nomeFoglio_(m.anno, m.mese)); }
+    const nomiVecchi = aperti.filter(x => x.sh.getName() !== nomeFoglio_(x.anno, x.mese)).map(x => x.sh.getName());
+    const b2 = aperti.filter(x => meseFoglio_(x.sh) !== x.mese).map(x => x.sh.getName());
+    add(manca.length || b2.length ? 'ERRORE' : nomiVecchi.length ? 'ATTENZIONE' : 'OK', 'Fogli Servizio',
+      aperti.map(x => x.sh.getName() + (bloccato_(x.sh) ? ' (chiuso)' : '')).join(', ') +
+      (manca.length ? ' · MANCANO: ' + manca.join(', ') : '') + (b2.length ? ' · mese in B2 sbagliato: ' + b2.join(', ') : '') +
+      (nomiVecchi.length ? ' · nomi senza anno: ' + nomiVecchi.join(', ') + ' (esegui aggiornaTurnoD)' : ''));
+    const prec = spostaMese_(cur.anno, cur.mese, -1), shp = foglioMese_(prec.anno, prec.mese);
+    const fatto = p.getProperty('GIORNO_UNO') === Utilities.formatDate(ora, TZ, 'yyyy-MM');
+    add(fatto && (!shp || bloccato_(shp)) ? 'OK' : ora.getDate() === 1 ? 'INFO' : 'ATTENZIONE', 'Cambio mese',
+      (fatto ? 'Fatto per ' + Utilities.formatDate(ora, TZ, 'MM/yyyy') : 'Non ancora fatto questo mese') +
+      (shp ? ' · ' + shp.getName() + (bloccato_(shp) ? ' chiuso' : ' NON chiuso') : ''));
+    if (ora.getDate() > 3 && p.getProperty('BUONI_INVIATI') !== Utilities.formatDate(ora, TZ, 'yyyy-MM'))
+      add('ATTENZIONE', 'Buoni pasto', 'Il resoconto di ' + NOMI_MESI[prec.mese] + ' non risulta inviato in automatico: se serve, usa il menu "Prova invio/email buoni pasto".');
+  });
+
+  // 6. i prossimi turni: foglio, squadra, listone
+  prova('Prossimi turni', () => {
+    const righe = [];
+    let male = false;
+    for (let g = 0; g <= 8; g++) {
+      const d = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate() + g), pos = posizione_(d);
+      if (pos < 2) continue;
+      const sh = foglioDi_(d), n = sh ? squadra_(sh).length : 0;
+      if (!sh || !n) male = true;
+      righe.push(Utilities.formatDate(d, TZ, 'dd/MM') + (pos === 2 ? ' D' : ' N') + ': ' + (sh ? sh.getName() + ', ' + n + ' in squadra' : 'FOGLIO MANCANTE'));
+    }
+    add(male ? 'ERRORE' : 'OK', 'Prossimi turni (9 giorni)', righe.join(' · '));
+    const lis = ss.getSheetByName('Listone'), msg = ss.getRangeByName('MessaggioTelegram').getDisplayValue().trim();
+    const stato = ss.getRangeByName('StatoListone').getDisplayValue();
+    let html = '';
+    try { if (msg) html = listoneHtml_(); } catch (err) { html = ''; male = true; add('ERRORE', 'Listone', 'Il testo non si costruisce: ' + err); }
+    add(msg && html ? 'OK' : 'ERRORE', 'Listone del prossimo turno',
+      msg ? Utilities.formatDate(lis.getRange('BM1').getValue(), TZ, 'dd/MM') + ' ' + lis.getRange('BM2').getDisplayValue() + ' · ' + lis.getRange('BM3').getDisplayValue() + ' · pronto da inviare (' + html.length + ' caratteri)'
+          : 'VUOTO: ' + (stato || 'motivo sconosciuto'));
+    add('INFO', 'Ultimo fine turno gestito', (p.getProperty('FINE_TURNO') || 'nessuno ancora') +
+      (p.getProperty('FINE_TURNO_AVVISO') ? ' · ultimo avviso di listone non inviato: ' + p.getProperty('FINE_TURNO_AVVISO') : ''));
+  });
+
+  // 7. menu dei mesi e formule
+  prova('Scelta del mese', () => {
+    const voci = ss.getRangeByName('MesiAperti').getDisplayValues().map(r => r[0]).filter(String);
+    const v = Object.keys(CELLE_MESE).map(n => n + ' = "' + ss.getSheetByName(n).getRange(CELLE_MESE[n]).getDisplayValue() + '"');
+    const fuori = Object.keys(CELLE_MESE).filter(n => voci.indexOf(ss.getSheetByName(n).getRange(CELLE_MESE[n]).getDisplayValue()) < 0);
+    const ci = ss.getSheetByName('Buoni Pasto').getRange('CI1').getDisplayValue(), bq = ss.getSheetByName('Ferie per CT').getRange('BQ1').getDisplayValue();
+    add(fuori.length || !ci || !bq ? 'ERRORE' : 'OK', 'Scelta del mese', 'Voci: ' + voci.join(', ') + ' · ' + v.join(', ') + ' · fogli: "' + ci + '", "' + bq + '"');
+  });
+  prova('Errori nelle formule', () => {
+    const fogli = ['Home', 'Listone', 'Buoni Pasto', 'Ferie per CT', 'Rinforzi', 'Specializzazioni'].map(n => ss.getSheetByName(n)).filter(Boolean)
+      .concat(mesiAperti_(ss).map(x => x.sh));
+    const trovati = [];
+    fogli.forEach(sh => {
+      const v = sh.getDataRange().getDisplayValues();
+      v.forEach((riga, i) => riga.forEach((x, j) => {
+        if (/^#(REF!|ERROR!|NAME\?|VALUE!|DIV\/0!|NUM!)/.test(x)) trovati.push(sh.getName() + '!' + sh.getRange(i + 1, j + 1).getA1Notation() + ' ' + x);
+      }));
+    });
+    add(trovati.length ? 'ERRORE' : 'OK', 'Errori nelle formule', trovati.length ? trovati.slice(0, 30).join(', ') + (trovati.length > 30 ? ' … (' + trovati.length + ')' : '') : 'Nessun #REF!, #ERROR!, #NAME?, #VALUE!');
+  });
+
+  // 8. archivio
+  prova('Archivio', () => {
+    const ar = Object.keys(p.getProperties()).filter(k => /^ARCHIVIO_\d{4}$/.test(k)).sort();
+    if (!ar.length) { add('INFO', 'Archivi', 'Nessun archivio ancora'); return; }
+    ar.forEach(k => {
+      try {
+        const a = SpreadsheetApp.openById(p.getProperty(k));
+        add('OK', 'Archivio ' + k.slice(9), a.getName() + ' · ' + mesiAperti_(a).map(x => x.sh.getName()).join(', '));
+      } catch (err) { add('ERRORE', 'Archivio ' + k.slice(9), 'Non si apre: ' + err); }
+    });
+  });
+
+  // 9. ferie su Telegram
+  prova('Ferie', () => {
+    const rg = regole_(), m = meseAperto_(rg, ora);
+    add(m ? 'OK' : 'ATTENZIONE', 'Ferie su Telegram', m
+      ? NOMI_MESI[m.mese] + ' ' + m.anno + ': ' + (m.aperto ? 'aperta fino al ' + m.fine : 'chiusa. ' + m.prossima)
+      : 'Il mese da compilare non e nel file');
+    const ids = idRighe_().filter(x => x.nome && x.id).length;
+    add('INFO', 'Persone collegate al bot', ids + ' nomi con ID Telegram');
+  });
+  return out;
+}
