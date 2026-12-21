@@ -49,8 +49,8 @@ function preparaFerie() {
   const vecchieRegole = ss.getSheetByName('Regole ferie'), vecchiId = ss.getSheetByName('Telegram ferie');
   let riga = imp.getLastRow() + 2;
   if (!ss.getRangeByName('FerieRegole')) {
-    imp.getRange(riga, 1).setValue('FERIE SU TELEGRAM').setFontWeight('bold');
-    imp.getRange(riga + 1, 1, 1, 3).setValues([['Regola', 'Valore', 'Spiegazione']]).setFontWeight('bold');
+    titoloSezione_(imp.getRange(riga, 1).setValue('FERIE SU TELEGRAM'));
+    intestazione_(imp.getRange(riga + 1, 1, 1, 3).setValues([['Regola', 'Valore', 'Spiegazione']]));
     const righe = [
       ['Mesi avanti', 2, 'Si compila il mese che viene N mesi dopo quello corrente (2: a novembre si compila gennaio)'],
       ['Apertura dal giorno', 1, 'Primo giorno del mese in cui si puo compilare'],
@@ -72,8 +72,8 @@ function preparaFerie() {
   }
   if (!ss.getRangeByName('TelegramFerie')) {
     const RIGHE = 60;
-    imp.getRange(riga, 1).setValue('TELEGRAM FERIE: chi puo usare il bot (gli ID si riempiono da soli)').setFontWeight('bold');
-    imp.getRange(riga + 1, 1, 1, 3).setValues([['Nome (come nei fogli Servizio)', 'ID Telegram', 'Nome su Telegram']]).setFontWeight('bold');
+    titoloSezione_(imp.getRange(riga, 1).setValue('TELEGRAM FERIE: chi puo usare il bot (gli ID si riempiono da soli)'));
+    intestazione_(imp.getRange(riga + 1, 1, 1, 3).setValues([['Nome (come nei fogli Servizio)', 'ID Telegram', 'Nome su Telegram']]));
     const rng = imp.getRange(riga + 2, 1, RIGHE, 3);
     rng.offset(0, 1, RIGHE, 1).setNumberFormat('@');
     let elenco;

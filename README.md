@@ -90,8 +90,11 @@ flowchart LR
 - Telegram, per creare il bot e il canale.
 - Circa un'ora.
 
-Esiste anche una **pagina di installazione** con le stesse caselle da spuntare e tre strumenti: l'indirizzo della pagina ferie, la prova del collegamento e la preparazione della firma.
+Esiste anche una **pagina di installazione** con gli stessi passi da spuntare, la barra di avanzamento e tre strumenti: l'indirizzo della pagina ferie, la prova del collegamento e la preparazione della firma.
 <https://telegram-ferie-mini-app.pages.dev/installa/>
+
+Per chi usa soltanto il bot c'è la **guida per la squadra**: come registrarsi e come compilare le ferie, con le immagini. Mandatela nel canale e fissatela in alto.
+<https://telegram-ferie-mini-app.pages.dev/guida/>
 
 ## 4. Installazione, passo per passo
 
@@ -174,6 +177,7 @@ flowchart TD
 1. Scrivi `/start` al bot e tocca il tuo nome.
 2. In **Impostazioni**, tabella Telegram, spunta **Admin** accanto al tuo nome e riesegui `aggiornaTurnoD`. Da qui ricevi in privato gli avvisi e hai i comandi admin (vedi capitolo 6).
 3. In Apps Script esegui **`pubblicaRegistrazione`**: nel canale compare il bottone per collegarsi al bot. Ognuno lo tocca una volta e sceglie il proprio nome.
+4. Manda nel canale il link della [guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/) e fissalo in alto.
 
 ## 5. La pagina ferie (Mini App)
 
@@ -349,6 +353,6 @@ Da lì ogni modifica su GitHub si pubblica da sola in un minuto.
 |---|---|---|
 | `apps-script/` | `Codice.gs`, `Anni.gs`, `Ferie.gs`, `appsscript.json` | Estensioni → Apps Script del file Google |
 | `functions/` | `api.js`: lo strato veloce (facoltativo, sezione 5.1) | Cloudflare Pages, da solo |
-| `telegram-ferie-mini-app/` | Pagina ferie (`index.html`, `app.js`, `stile.css`, `config.js`), pagina di installazione (`installa/`), intestazioni di sicurezza (`_headers`) | Cloudflare Pages |
+| `telegram-ferie-mini-app/` | Pagina ferie (`index.html`, `app.js`, `stile.css`, `config.js`), pagina di installazione (`installa/`), guida per la squadra (`guida/`), stile comune delle due pagine (`sito.css`), intestazioni di sicurezza (`_headers`) | Cloudflare Pages |
 
 Licenza: uso libero per squadre e distaccamenti dei Vigili del Fuoco. Nessuna garanzia: provate sempre su una copia prima di usarlo per davvero.

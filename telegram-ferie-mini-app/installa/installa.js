@@ -1,26 +1,104 @@
-/* Pagina di installazione: spunte salvate in locale, prova del collegamento all'app web, firma PNG -> base64. */
+/* Pagina di installazione: passi con spunte salvate in locale e barra di avanzamento, indirizzo della pagina ferie,
+   prova del collegamento all'app web, firma PNG -> base64. */
 (function () {
   'use strict';
 
-  /* ---------- spunte ---------- */
+  /* ---------- spunte, passi e avanzamento ---------- */
   var CHIAVE = 'gtvf-installa';
   var salvate = {};
   try { salvate = JSON.parse(localStorage.getItem(CHIAVE) || '{}'); } catch (e) {}
-  var caselle = document.querySelectorAll('.spunte input[type=checkbox]');
+  var passi = [].slice.call(document.querySelectorAll('.passo[id^="p"]'));
+  var caselle = [].slice.call(document.querySelectorAll('.spunte input[type=checkbox]'));
+  var aperti = {};   // passi aperti o chiusi a mano
+
   caselle.forEach(function (c, i) {
     var k = c.closest('.spunte').getAttribute('data-gruppo') + i;
     c.checked = !!salvate[k];
-    c.closest('li').classList.toggle('fatto', c.checked);
     c.addEventListener('change', function () {
       salvate[k] = c.checked;
-      c.closest('li').classList.toggle('fatto', c.checked);
       try { localStorage.setItem(CHIAVE, JSON.stringify(salvate)); } catch (e) {}
+      aggiorna(c.closest('.passo'));
     });
   });
+
+  function conta(el) {
+    var tutte = el.querySelectorAll('.spunte input'), fatte = 0;
+    for (var i = 0; i < tutte.length; i++) if (tutte[i].checked) fatte++;
+    return { fatte: fatte, tutte: tutte.length };
+  }
+
+  /** Ridisegna spunte, passi, indice e barra. appena = il passo in cui si e appena spuntato. */
+  function aggiorna(appena) {
+    caselle.forEach(function (c) { c.closest('li').classList.toggle('fatto', c.checked); });
+    var obblFatte = 0, obblTutte = 0, primoDaFare = null;
+    passi.concat([document.getElementById('manutenzione')]).forEach(function (p) {
+      var n = conta(p), finito = n.tutte > 0 && n.fatte === n.tutte;
+      p.classList.toggle('fatto', finito);
+      p.querySelector('.conto').textContent = n.fatte + ' di ' + n.tutte;
+      var voce = document.querySelector('#indice a[href="#' + p.id + '"]');
+      if (voce) voce.parentNode.classList.toggle('fatto', finito);
+      if (!p.classList.contains('facoltativo') && !p.classList.contains('ripeti')) {
+        obblFatte += n.fatte; obblTutte += n.tutte;
+        if (!finito && !primoDaFare) primoDaFare = p;
+      }
+    });
+    // un passo finito si chiude e si apre il prossimo da fare (a meno che sia stato aperto a mano)
+    // si vede aperto solo il prossimo passo da fare; gli altri si aprono toccando il titolo
+    if (appena && appena.classList.contains('fatto') && !appena.classList.contains('facoltativo')) { delete aperti[appena.id]; if (primoDaFare) delete aperti[primoDaFare.id]; }
+    passi.concat([document.getElementById('manutenzione')]).forEach(function (p) {
+      p.classList.toggle('chiuso', p.id in aperti ? !aperti[p.id] : p !== primoDaFare);
+    });
+    if (appena && appena.classList.contains('fatto') && !appena.classList.contains('facoltativo') && primoDaFare && appena !== primoDaFare) {
+      setTimeout(function () { primoDaFare.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250);
+    }
+    var perc = obblTutte ? Math.round(obblFatte * 100 / obblTutte) : 0;
+    document.getElementById('pieno').style.width = perc + '%';
+    document.getElementById('numeri').textContent = perc === 100 ? 'Fatto ✓' : obblFatte + ' di ' + obblTutte + ' · ' + perc + '%';
+    document.getElementById('avanzamento').classList.toggle('finito', perc === 100);
+    document.getElementById('finito').hidden = perc !== 100;
+  }
+
+  // apri o chiudi un passo toccando il titolo
+  passi.concat([document.getElementById('manutenzione')]).forEach(function (p) {
+    p.querySelector('header').addEventListener('click', function () {
+      aperti[p.id] = p.classList.contains('chiuso');
+      p.classList.toggle('chiuso', !aperti[p.id]);
+    });
+  });
+  // dall'indice: apre il passo scelto
+  document.getElementById('indice').addEventListener('click', function (ev) {
+    var a = ev.target.closest('a');
+    if (!a) return;
+    var p = document.querySelector(a.getAttribute('href'));
+    if (p && p.classList.contains('chiuso')) { aperti[p.id] = true; p.classList.remove('chiuso'); }
+  });
+  // l'indice segue la lettura
+  if ('IntersectionObserver' in window) {
+    var voci = document.querySelectorAll('#indice a');
+    var oss = new IntersectionObserver(function (vis) {
+      vis.forEach(function (v) {
+        if (!v.isIntersecting) return;
+        voci.forEach(function (a) { a.classList.toggle('attivo', a.getAttribute('href') === '#' + v.target.id); });
+      });
+    }, { rootMargin: '-90px 0px -60% 0px' });
+    passi.concat([document.getElementById('manutenzione')]).forEach(function (p) { oss.observe(p); });
+  }
+
   document.getElementById('azzera').addEventListener('click', function () {
-    salvate = {};
+    salvate = {}; aperti = {};
     try { localStorage.removeItem(CHIAVE); } catch (e) {}
-    caselle.forEach(function (c) { c.checked = false; c.closest('li').classList.remove('fatto'); });
+    caselle.forEach(function (c) { c.checked = false; });
+    aggiorna();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  aggiorna();
+
+  /* ---------- link della guida per la squadra ---------- */
+  var urlGuida = location.origin + '/guida/';
+  document.getElementById('url-guida').textContent = urlGuida;
+  document.getElementById('copia-guida').addEventListener('click', function () {
+    var b = this;
+    if (navigator.clipboard) navigator.clipboard.writeText(urlGuida).then(function () { b.textContent = 'Copiato ✓'; });
   });
 
   /* ---------- indirizzo della pagina ferie per questo turno ---------- */

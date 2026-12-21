@@ -265,7 +265,7 @@ function aggiornaSceltaMesi_(ss) {
   const imp = lista.getSheet(), r0 = lista.getRow(), c0 = lista.getColumn(), n = lista.getNumRows();
   const tabella = imp.getRange(r0, c0, n, 3);
   const aperti = mesiAperti_(ss).slice(-n);
-  imp.getRange(r0 - 1, c0, 1, 3).setValues([['Mesi nel file', 'Nome breve', 'gid']]).setFontWeight('bold');
+  intestazione_(imp.getRange(r0 - 1, c0, 1, 3).setValues([['Mesi nel file', 'Nome breve', 'gid']]));
   tabella.clearContent();
   tabella.setNumberFormat('@');   // "Dic 26" non deve diventare una data
   if (aperti.length) tabella.offset(0, 0, aperti.length, 3)
@@ -384,7 +384,7 @@ function storicoRinforzi_() {
   let st = ss.getSheetByName(FOGLIO_STORICO_RINF);
   if (!st) {
     st = ss.insertSheet(FOGLIO_STORICO_RINF);
-    st.getRange('A1:C1').setValues([['Cognome e nome', 'Data', 'Codice']]).setFontWeight('bold');
+    intestazione_(st.getRange('A1:C1').setValues([['Cognome e nome', 'Data', 'Codice']]));
     st.getRange('B2:B').setNumberFormat('dd/MM/yyyy');
     st.setFrozenRows(1);
     st.hideSheet();
@@ -453,9 +453,16 @@ function eAdmin_(id) { return admin_().indexOf(String(id)) >= 0; }
  * Colonna "Admin" accanto alla tabella Telegram (Impostazioni), con le caselle da spuntare.
  * La prima volta spunta chi c'era in ADMIN_CHAT. Poi ai comandi del bot degli admin aggiunge /listone, /controllo, /prova.
  */
+/** Stile delle intestazioni, uguale a Personale e Codici: rosso scuro, testo bianco in grassetto. */
+function intestazione_(r) {
+  return r.setBackground('#991919').setFontColor('#ffffff').setFontWeight('bold').setVerticalAlignment('middle').setWrap(true);
+}
+/** Titolo di una sezione di Impostazioni. */
+function titoloSezione_(r) { return r.setFontWeight('bold').setFontSize(12).setFontColor('#991919'); }
+
 function preparaAdmin_() {
   const t = tabellaId_(), col = t.offset(0, 3, t.getNumRows(), 1);
-  t.offset(-1, 3, 1, 1).setValue('Admin (avvisi e comandi)').setFontWeight('bold');
+  intestazione_(t.offset(-1, 3, 1, 1).setValue('Admin (avvisi e comandi)'));
   col.setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
   const v = col.getValues();
   if (!v.some(r => r[0] === true)) {
@@ -538,7 +545,7 @@ function convertiInFileContinuo() {
   if (!ss.getRangeByName('MesiAperti')) {
     const r = imp.getRange('E11:E23');
     if (r.getDisplayValues().some(x => x[0] !== '')) throw new Error('Impostazioni E11:E23 non e vuoto: serve per l\'elenco dei mesi presenti.');
-    imp.getRange('E11').setValue('Mesi nel file').setFontWeight('bold');
+    intestazione_(imp.getRange('E11').setValue('Mesi nel file'));
     ss.setNamedRange('MesiAperti', imp.getRange('E12:E23'));
   }
 
@@ -797,7 +804,7 @@ function foglioLog_() {
   } else {
     sh = ss.insertSheet('Log', ss.getSheets().length);
   }
-  sh.getRange(1, 1, 1, LOG_TITOLI.length).setValues([LOG_TITOLI]).setFontWeight('bold');
+  intestazione_(sh.getRange(1, 1, 1, LOG_TITOLI.length).setValues([LOG_TITOLI]));
   sh.setFrozenRows(1);
   sh.getRange('A2:A').setNumberFormat('dd/MM/yyyy HH:mm');
   sh.getRange('E2:E').setNumberFormat('ddd dd/MM/yyyy');
