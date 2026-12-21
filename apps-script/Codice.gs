@@ -1,6 +1,6 @@
 /**
  * Turno D - script per Telegram e Google Calendar.
- * Incollare in: Estensioni > Apps Script del file continuo "Turno D" (insieme ad Anni.gs, Ferie.gs e MiniApp.html).
+ * Incollare in: Estensioni > Apps Script del file continuo "Turno D" (insieme ad Anni.gs e Ferie.gs).
  *
  * Prima volta:
  * 1. Impostazioni progetto > Proprietà script: aggiungi
@@ -10,13 +10,27 @@
  */
 
 const TZ = 'Europe/Rome';
-/** Riga finale delle email (programma ferie e buoni pasto). */
-const FIRMA_EMAIL = 'Turno D - Distaccamento di Cuoco';
+/**
+ * Nome del turno, dal foglio Impostazioni (cella "Turno", intervallo con nome Turno): "Turno D", "Turno B"...
+ * Tutti i testi (menu, listone, PDF, email, bot) lo usano: lo stesso codice va bene per ogni turno e sede.
+ */
+let NOME_TURNO = null;
+function nomeTurno_() {
+  if (NOME_TURNO) return NOME_TURNO;
+  let l = '';
+  try { const r = SpreadsheetApp.getActive().getRangeByName('Turno'); l = r ? String(r.getDisplayValue()).trim() : ''; } catch (err) {}
+  return NOME_TURNO = 'Turno ' + (l || 'D');
+}
+/** Riga finale delle email: "Turno D - Distaccamento di ..." (sede da Impostazioni, riga "Nome sede"). */
+function firmaEmail_() {
+  const sede = typeof regole_ === 'function' ? regole_().sede : '';
+  return nomeTurno_() + (sede ? ' - ' + sede : '');
+}
 
 function onOpen() {
   // negli archivi di un anno ("Turno D 2026 - archivio") niente menu: sono solo da consultare
   if (SpreadsheetApp.getActive().getRangeByName('ArchivioAnno')) return;
-  const menu = SpreadsheetApp.getUi().createMenu('Turno D')
+  const menu = SpreadsheetApp.getUi().createMenu(nomeTurno_())
     .addItem('Vai alla Home', 'vaiHome')
     .addItem('Vai al mese corrente', 'vaiMeseCorrente')
     .addItem('Vai al Listone', 'vaiListone')
@@ -171,7 +185,7 @@ function bottoneHome(e) {
   const r = e.range;
   if (r.getSheet().getName() !== 'Home' || r.getA1Notation() !== 'B31' || r.getValue() !== true) return;
   r.setValue(false);
-  if (inviaListone()) e.source.toast('Listone inviato su Telegram', 'Turno D', 5);
+  if (inviaListone()) e.source.toast('Listone inviato su Telegram', nomeTurno_(), 5);
 }
 
 /** Data di riferimento e sfasamento del ciclo: letti una volta sola per esecuzione (posizione_ li usa per ogni giorno). */
@@ -361,7 +375,7 @@ function listoneHtml_() {
 
   const dn = turno === 'DIURNO';
   const out = [];
-  out.push('<b>LISTONE TURNO D · ' + turno + '</b>');
+  out.push('<b>LISTONE ' + nomeTurno_().toUpperCase() + ' · ' + turno + '</b>');
   out.push('<i>' + GIORNI[data.getDay()] + ' ' + Utilities.formatDate(data, TZ, 'dd/MM/yyyy') +
     ' · ' + (dn ? '08:00 – 20:00' : '20:00 – 08:00') + '</i>');
 
@@ -431,7 +445,7 @@ function aggiornaCalendario() {
         if (n && cod) righe.push((voce[cod] || cod) + ': ' + n);
       });
       if (note[c]) righe.push('Lavori: ' + note[c]);
-      const ev = cal.createEvent('Turno D ' + (notte ? 'notturno' : 'diurno'), inizio, fine,
+      const ev = cal.createEvent(nomeTurno_() + ' ' + (notte ? 'notturno' : 'diurno'), inizio, fine,
         { description: righe.join('\n') });
       ev.setTag('turnoD', '1');
     });
@@ -666,7 +680,7 @@ function pdfFerie_(m) {
   cella.setValue(prima);
   SpreadsheetApp.flush();
   nascondiGiorniFerie_(ss); nascondiRigheFerie_(ss);
-  return blob.setName('Ferie Turno D ' + NOMI_MESI[m.mese] + ' ' + m.anno + '.pdf');
+  return blob.setName('Ferie ' + nomeTurno_() + ' ' + NOMI_MESI[m.mese] + ' ' + m.anno + '.pdf');
 }
 
 /** PDF di un foglio (o solo di un intervallo, es. 'AZ1:BA45'). */
@@ -707,14 +721,14 @@ function esportaPdf_(sh, intervallo, verticale, unaPagina) {
 function inviaFerie_(mesi, motivo, email, telegram) {
   const conAnno = m => NOMI_MESI[m.mese] + ' ' + m.anno;   // ogni mese col suo anno (dicembre 2026 e gennaio 2027)
   const pdf = mesi.map(m => pdfFerie_(m));
-  const titolo = 'Programma ferie Turno D - ' + mesi.map(conAnno).join(' e ');
+  const titolo = 'Programma ferie ' + nomeTurno_() + ' - ' + mesi.map(conAnno).join(' e ');
   if (telegram) pdf.forEach((b, i) => telegramFoto_(chatGruppo_(), b,
     '<b>Piano ferie · ' + conAnno(mesi[i]) + '</b>\n<i>' +
     (motivo === 'aggiornato' ? 'Aggiornato il ' + Utilities.formatDate(new Date(), TZ, 'dd/MM') : esc_(motivo)) +
-    '  ·  Turno D</i>'));
+    '  ·  ' + nomeTurno_() + '</i>'));
   const a = emailCT_();
   if (email && a) MailApp.sendEmail({ to: a, subject: titolo,
-    body: 'Buongiorno,\nin allegato il programma ferie del Turno D (' + motivo + ').\n\n' + FIRMA_EMAIL,
+    body: 'Buongiorno,\nin allegato il programma ferie del ' + nomeTurno_() + ' (' + motivo + ').\n\n' + firmaEmail_(),
     attachments: pdf });
 }
 
@@ -987,10 +1001,10 @@ function inviaBuoni_(m, email, telegram) {
     SpreadsheetApp.flush();
     nascondiRigheBuoni_(ss);
   }
-  const titolo = 'Buoni pasto Turno D - ' + nomi[mese] + ' ' + anno;
+  const titolo = 'Buoni pasto ' + nomeTurno_() + ' - ' + nomi[mese] + ' ' + anno;
   if (tabella) MailApp.sendEmail({ to: indirizzo, subject: titolo,
     body: 'Buongiorno,\nin allegato l\'elenco del personale che ha usufruito del servizio mensa nel mese di ' +
-      nomi[mese] + ' ' + anno + '.\n\n' + FIRMA_EMAIL,
+      nomi[mese] + ' ' + anno + '.\n\n' + firmaEmail_(),
     attachments: [tabella.setName(titolo + '.pdf')] });
   if (quote) telegramFoto_(chatGruppo_(), quote.setName('Quote mensa ' + nomi[mese] + ' ' + anno + '.pdf'),
     '<b>Buoni pasto · ' + nomi[mese] + ' ' + anno + '</b>\n<i>Quota mensa da versare  ·  totale ' + esc_(totale) + '</i>');
@@ -1087,7 +1101,7 @@ function formattaServizio() {
       nuova(testa, '=' + wk, null, false, true),
     ]));
   });
-  try { ss.toast('Fogli Servizio formattati', 'Turno D', 5); } catch (e) {}
+  try { ss.toast('Fogli Servizio formattati', nomeTurno_(), 5); } catch (e) {}
 }
 
 /* =====================================================================

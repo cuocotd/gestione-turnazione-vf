@@ -1,0 +1,6 @@
+# clasp: id dello script e credenziali Google, mai su GitHub
+.clasp.json
+.clasprc.json
+# file usa e getta con dati personali
+apps-script/SalvaFirma.gs
+.DS_Store

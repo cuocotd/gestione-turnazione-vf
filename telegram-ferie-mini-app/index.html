@@ -3,14 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Ferie Turno D</title>
-<link rel="stylesheet" href="stile.css">
+<meta name="generator" content="gtvf-ferie">
+<title>Ferie</title>
+<!-- percorsi assoluti: la stessa pagina risponde anche a /turno-b-sede/ ecc. (una per turno, stesso sito) -->
+<link rel="stylesheet" href="/stile.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="config.js"></script>
+<script src="/config.js"></script>
 </head>
 <body>
-  <div id="app"><div class="carico">Caricamento…</div></div>
+  <div class="barra" id="barra"></div>
+  <div id="app">
+    <div class="sk sk-titolo"></div><div class="sk sk-riga"></div>
+    <div class="fase" id="fase">Apro il calendario…</div>
+    <div class="griglia"><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div><div class="g sk"></div></div>
+  </div>
   <div class="avviso" id="avviso"></div>
-  <script src="app.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

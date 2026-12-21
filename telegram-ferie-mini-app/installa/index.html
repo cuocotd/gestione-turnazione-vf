@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestione turnazione VF · installazione</title>
+<link rel="stylesheet" href="installa.css">
+</head>
+<body>
+<main>
+  <h1>Gestione turnazione VF</h1>
+  <p class="sub">Fogli Google + bot Telegram + calendario ferie per una squadra dei Vigili del Fuoco. Gratis, senza server da gestire.
+  Questa pagina ti guida nell'installazione e ha gli strumenti che servono. Le spunte restano salvate su questo computer.
+  La documentazione completa è nel README del repository Gestione-turnazione-vf.</p>
+
+  <section>
+    <h2>1. Cosa serve</h2>
+    <ul class="spunte" data-gruppo="serve">
+      <li><label><input type="checkbox"> Un account Google <b>della squadra</b> (non personale): sarà il proprietario del file e dello script.</label></li>
+      <li><label><input type="checkbox"> Telegram sul telefono, per creare il bot e il canale.</label></li>
+      <li><label><input type="checkbox"> Il <b>modello vuoto</b> del file: <a href="https://docs.google.com/spreadsheets/d/184lPT8yjT1X5_q_ABm0ImwqwEip1VfQvi3HfDSB5rio/copy" target="_blank" rel="noopener">crea una copia</a> (con l'account della squadra).</label></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>2. Il file Google</h2>
+    <ul class="spunte" data-gruppo="file">
+      <li><label><input type="checkbox"> Con l'account della squadra apri il link del modello: si apre "Crea una copia". Dai un nome, es. <i>Turno B - Distaccamento X</i>.</label></li>
+      <li><label><input type="checkbox"> <b>Impostazioni</b>: Turno (lettera), Sfasamento ciclo e Data di riferimento (decidono in che giorni lavora il turno: controlla che i D e le N del mese corrente siano giusti nei fogli Servizio), Responsabile sede, email del CT e del Capo distaccamento, e più in basso <b>Nome sede</b>.</label></li>
+      <li><label><input type="checkbox"> <b>Personale</b>: grado, cognome e nome, ruolo, gruppo salto, specializzazioni. I fogli Servizio si riempiono da soli.</label></li>
+      <li><label><input type="checkbox"> <b>Codici</b> e <b>Lavori programmati</b>: adatta ai tuoi (sono un esempio). Nel Listone e in Ferie per CT sostituisci "NOME SEDE" e "(provincia)".</label></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>3. Bot e canale Telegram</h2>
+    <ul class="spunte" data-gruppo="tg">
+      <li><label><input type="checkbox"> Su Telegram scrivi a <b>@BotFather</b> → <code>/newbot</code> → scegli nome e username → copia il <b>token</b>.</label></li>
+      <li><label><input type="checkbox"> Crea il <b>canale</b> della squadra e aggiungi il bot come <b>amministratore</b> (può pubblicare messaggi).</label></li>
+      <li><label><input type="checkbox"> Trova l'ID del canale: se il canale è pubblico basta <code>@nomecanale</code>; se è privato, inoltra un suo messaggio a un bot come @userinfobot e copia il numero che inizia con <code>-100</code>.</label></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>4. Lo script</h2>
+    <ul class="spunte" data-gruppo="script">
+      <li><label><input type="checkbox"> Nel file: <b>Estensioni → Apps Script</b>. Sostituisci il contenuto di <code>Codice</code>, <code>Anni</code>, <code>Ferie</code> con i file della cartella <code>apps-script/</code> del repository. Cancella qualunque altro file.</label></li>
+      <li><label><input type="checkbox"> ⚙️ Impostazioni progetto: fuso orario <b>Europe/Rome</b>. Poi <b>Proprietà script</b>: <code>TELEGRAM_TOKEN</code> = token, <code>TELEGRAM_CHAT</code> = ID del canale, <code>FIRMA_PNG</code> = firma (facoltativa, la prepari qui sotto).</label></li>
+      <li><label><input type="checkbox"> <b>Esegui il deployment → Nuovo deployment → App web</b>. Esegui come: <b>Me</b>. Chi ha accesso: <b>Chiunque</b>. Copia l'URL che finisce con <code>/exec</code>.</label></li>
+      <li><label><input type="checkbox"> In Impostazioni incolla l'URL in <b>URL app web</b> e l'indirizzo della pagina ferie in <b>URL Mini App</b> (vedi il punto 5).</label></li>
+      <li><label><input type="checkbox"> Esegui <code>aggiornaTurnoD</code> e concedi i permessi. Crea i mesi, i trigger e il collegamento col bot, poi fa il controllo completo: guarda il foglio <b>Log</b>, filtro Tipo = Controllo.</label></li>
+      <li><label><input type="checkbox"> Scrivi <code>/start</code> al bot e scegli il tuo nome. In Impostazioni, tabella Telegram, spunta <b>Admin</b> accanto al tuo nome e riesegui <code>aggiornaTurnoD</code>.</label></li>
+      <li><label><input type="checkbox"> In Apps Script esegui <code>pubblicaRegistrazione</code>: nel canale compare il bottone per collegarsi al bot. Ognuno lo tocca una volta e sceglie il suo nome.</label></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>5. La pagina ferie</h2>
+    <p>Questo sito serve tutti i turni e tutte le sedi: ogni bot apre la pagina con l'indirizzo del proprio foglio, e la pagina non contiene dati.
+    Ogni turno ha il suo percorso, che serve solo a riconoscerlo. Scrivi lettera e sede per avere il tuo indirizzo, da mettere in <b>Impostazioni → URL Mini App</b>.</p>
+    <div class="prova">
+      <label>Turno (lettera)<input id="turno" type="text" maxlength="2" placeholder="B" autocomplete="off"></label>
+      <label>Sede<input id="sede" type="text" placeholder="Distaccamento di ..." autocomplete="off"></label>
+      <div class="indirizzo"><code id="url-miniapp">—</code> <button id="copia-url" type="button" class="secondario" disabled>Copia</button></div>
+    </div>
+    <p>Poi esegui <code>aggiornaTurnoD</code>: il bot rifà il bottone "Ferie" di tutti. Per controllare che il foglio risponda alla pagina:</p>
+    <div class="prova">
+      <label>URL app web (finisce con /exec)<input id="api" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off"></label>
+      <button id="ping" type="button">Prova il collegamento</button>
+      <div id="esito-ping" class="esito"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>6. Firma per le email dei buoni pasto (facoltativa)</h2>
+    <p>Carica una foto o una scansione della firma su fondo bianco. Diventa un'immagine in bianco e nero piccolissima, da incollare nella proprietà script <code>FIRMA_PNG</code>. Tutto avviene su questo computer: l'immagine non viene inviata da nessuna parte.</p>
+    <div class="firma">
+      <input id="file-firma" type="file" accept="image/*">
+      <label>Soglia del nero <input id="soglia" type="range" min="40" max="230" value="150"></label>
+      <canvas id="anteprima" width="380" height="160"></canvas>
+      <div id="info-firma" class="esito"></div>
+      <textarea id="base64" readonly placeholder="Qui comparirà il testo da copiare"></textarea>
+      <button id="copia" type="button" disabled>Copia il testo</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>7. Ogni volta che cambi il codice</h2>
+    <ul class="spunte" data-gruppo="dopo">
+      <li><label><input type="checkbox"> Incolla i file cambiati in Apps Script.</label></li>
+      <li><label><input type="checkbox"> <b>Gestisci deployment → ✏️ → Versione: Nuova versione</b>. Il bot e la pagina ferie usano solo la versione pubblicata.</label></li>
+      <li><label><input type="checkbox"> Esegui <code>aggiornaTurnoD</code> e guarda il Log.</label></li>
+    </ul>
+    <button id="azzera" type="button" class="secondario">Togli tutte le spunte</button>
+  </section>
+</main>
+<script src="installa.js"></script>
+</body>
+</html>

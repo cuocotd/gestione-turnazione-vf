@@ -74,6 +74,11 @@ function mesiAperti_(ss) {
     .sort((a, b) => a.k - b.k);
 }
 
+/** Vero se nel foglio Servizio non e stato scritto nessun codice (es. i mesi del modello vuoto). */
+function meseVuoto_(sh) {
+  return sh.getRange('D8:AH40').getDisplayValues().every(r => r.every(c => String(c).trim() === ''));
+}
+
 function bloccato_(sh) {
   return sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).some(p => p.getDescription() === DESCR_BLOCCO);
 }
@@ -113,7 +118,7 @@ function giornoUno_(dopoListone) {
 /** Da menu: rifa subito i passi del cambio mese (senza inviare i buoni pasto). Utile dopo un errore. */
 function sistemaMesiOra() {
   aggiornaMesi_(new Date(), false);
-  try { SpreadsheetApp.getActive().toast('Mesi aggiornati', 'Turno D', 5); } catch (e) {}
+  try { SpreadsheetApp.getActive().toast('Mesi aggiornati', nomeTurno_(), 5); } catch (e) {}
 }
 
 function aggiornaMesi_(oggi, inviaBuoni) {
@@ -133,24 +138,11 @@ function aggiornaMesi_(oggi, inviaBuoni) {
     inviaBuoni_(prec, true, true);
   }
 
-  // 3. il mese scorso va nell'archivio del suo anno
-  if (shPrec) archiviaMese_(shPrec);
+  // 3. il mese scorso va nell'archivio del suo anno (se e stato compilato)
+  if (shPrec && !meseVuoto_(shPrec)) archiviaMese_(shPrec);
 
-  // 4. i mesi piu vecchi: ultima copia in archivio, rinforzi nello storico, poi via
-  mesiAperti_().forEach(x => {
-    if (x.k >= kPrec) return;
-    archiviaMese_(x.sh);
-    salvaRinforzi_(x.sh, x.anno, x.mese);
-    ss.deleteSheet(x.sh);
-  });
-
-  // 5. gennaio: pulizia di Personale
-  if (cur.mese === 0 && p.getProperty('PULIZIA_ANNO') !== String(cur.anno)) {
-    puliziaAnno_(cur.anno);
-    p.setProperty('PULIZIA_ANNO', String(cur.anno));
-  }
-
-  // 6. i mesi che mancano, fino a 5 mesi avanti (il mese scorso non si ricrea)
+  // 4. i mesi che mancano, fino a 5 mesi avanti (il mese scorso non si ricrea).
+  //    Prima di togliere i vecchi, cosi c'e sempre un foglio da copiare (anche al primo avvio dal modello vuoto).
   for (let k = 0; k <= MESI_DOPO; k++) {
     const m = spostaMese_(cur.anno, cur.mese, k);
     if (foglioMese_(m.anno, m.mese)) continue;
@@ -159,6 +151,23 @@ function aggiornaMesi_(oggi, inviaBuoni) {
     creaMese_(m.anno, m.mese);
   }
   ordinaMesi_();
+
+  // 5. i mesi piu vecchi: ultima copia in archivio, rinforzi nello storico, poi via (un mese mai compilato si toglie e basta)
+  mesiAperti_().forEach(x => {
+    if (x.k >= kPrec) return;
+    if (!meseVuoto_(x.sh)) {
+      archiviaMese_(x.sh);
+      salvaRinforzi_(x.sh, x.anno, x.mese);
+    }
+    ss.deleteSheet(x.sh);
+  });
+
+  // 6. gennaio: pulizia di Personale
+  if (cur.mese === 0 && p.getProperty('PULIZIA_ANNO') !== String(cur.anno)) {
+    puliziaAnno_(cur.anno);
+    p.setProperty('PULIZIA_ANNO', String(cur.anno));
+  }
+
 
   // 7. mesi che si possono scegliere in Buoni Pasto e Ferie per CT, link della Home
   aggiornaSceltaMesi_(ss);
@@ -291,7 +300,7 @@ function archivio_(anno) {
   const ss = SpreadsheetApp.getActive();
   const file = DriveApp.getFileById(ss.getId());
   const cartelle = file.getParents();
-  const nome = 'Turno D ' + anno + ' - archivio';
+  const nome = nomeTurno_() + ' ' + anno + ' - archivio';
   const copia = cartelle.hasNext() ? file.makeCopy(nome, cartelle.next()) : file.makeCopy(nome);
   const arch = SpreadsheetApp.openById(copia.getId());
   mesiAperti_(arch).forEach(x => arch.deleteSheet(x.sh));
@@ -463,7 +472,7 @@ function comandiAdmin_() {
   admin_().forEach(id => tg_('setMyCommands', { scope: { type: 'chat', chat_id: Number(id) }, commands: [
     { command: 'ferie', description: 'Scegli i turni di ferie' },
     { command: 'listone', description: 'Admin: invia ora il listone nel canale' },
-    { command: 'controllo', description: 'Admin: controllo completo del Turno D' },
+    { command: 'controllo', description: 'Admin: controllo completo' },
     { command: 'prova', description: 'Admin: apri la compilazione ferie per 2 ore' },
   ] }));
 }
@@ -595,7 +604,7 @@ function convertiInFileContinuo() {
   // 10. il file non e piu di un anno solo
   if (/^Turno D \d{4}$/.test(ss.getName())) ss.rename('Turno D');
   p.setProperty('FILE_CONTINUO', '1');
-  try { ss.toast('Fatto: ora il file e continuo. Controlla i fogli Servizio e l\'archivio.', 'Turno D', 15); } catch (e) {}
+  try { ss.toast('Fatto: ora il file e continuo. Controlla i fogli Servizio e l\'archivio.', nomeTurno_(), 15); } catch (e) {}
 }
 
 /** Nelle formule del foglio sostituisce il nome Anno (fuori dalle virgolette) con "con". Salta le celle in "salta". */
@@ -717,8 +726,15 @@ function aggiornaTurnoD() {
   installaTrigger();
   if (/\/exec$/.test(regole_().url)) impostaWebhook();
   preparaAdmin_();
-  menuPerTutti_();   // bottone "Ferie" di ognuno con l'indirizzo giusto (Google o Cloudflare)
+  menuPerTutti_();   // bottone "Ferie" di ognuno con l'indirizzo giusto
   verificaTutto();
+}
+
+/** Errore di Apps Script nella pagina di Google (testo visibile, non il codice JavaScript di Google), o null. */
+function erroreScript_(html) {
+  const testo = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const m = /(SyntaxError|ReferenceError|TypeError|Script function not found|Funzione script non trovata|has already been declared)[^.]{0,160}/i.exec(testo);
+  return m ? m[0].trim() : null;
 }
 
 /* =====================================================================
@@ -744,7 +760,7 @@ function controlloSalute_() {
   const r = controlli_();
   scriviControllo_(r, true);
   const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
-  if (male.length) avvisaAdmin_('🩺 <b>Controllo del Turno D</b>: ' + male.length + ' punti da guardare\n' +
+  if (male.length) avvisaAdmin_('🩺 <b>Controllo del ' + nomeTurno_() + '</b>: ' + male.length + ' punti da guardare\n' +
     male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(x[2])).join('\n'));
 }
 
@@ -863,39 +879,54 @@ function controlli_() {
       ' · in coda: ' + r.pending_update_count +
       (r.last_error_date ? ' · ultimo errore ' + Utilities.formatDate(new Date(r.last_error_date * 1000), TZ, 'dd/MM HH:mm') + ': ' + r.last_error_message : ' · nessun errore'));
   });
-  prova('Mini App su Cloudflare', () => {
+  prova('Mini App', () => {
     const rg = regole_();
-    if (!rg.miniApp) { add('INFO', 'Mini App su Cloudflare', 'Non usata: la pagina ferie la serve Google (riga "URL Mini App" vuota)'); return; }
-    if (!/^https:\/\/[^\s?#]+$/.test(rg.miniApp)) { add('ERRORE', 'Mini App su Cloudflare', 'Indirizzo non valido in Impostazioni: ' + rg.miniApp); return; }
+    if (!rg.miniApp) { add('ERRORE', 'Mini App (pagina ferie)', 'Manca l\'indirizzo in Impostazioni, riga "URL Mini App": senza, il bot non puo aprire il calendario'); return; }
+    if (!/^https:\/\/[^\s?#]+$/.test(rg.miniApp)) { add('ERRORE', 'Mini App (pagina ferie)', 'Indirizzo non valido in Impostazioni: ' + rg.miniApp); return; }
     const pag = UrlFetchApp.fetch(rg.miniApp, { muteHttpExceptions: true, followRedirects: true });
-    const giusta = pag.getResponseCode() === 200 && pag.getContentText().indexOf('Ferie Turno D') >= 0;
+    const giusta = pag.getResponseCode() === 200 && /gtvf-ferie|Ferie Turno D/.test(pag.getContentText());
     const api = /\/exec$/.test(rg.url) ? UrlFetchApp.fetch(rg.url + '?api=1', { method: 'post', contentType: 'text/plain', payload: '{"azione":"ping"}', muteHttpExceptions: true, followRedirects: true }) : null;
     let ping = false;
     try { ping = !!(api && JSON.parse(api.getContentText()).ok); } catch (err) {}
-    add(giusta && ping ? 'OK' : 'ERRORE', 'Mini App su Cloudflare',
+    // strato veloce su Cloudflare (facoltativo): /api accanto alla pagina
+    let veloce = 'strato veloce non presente (la pagina chiama direttamente il foglio)';
+    if (giusta) {
+      try {
+        const v = UrlFetchApp.fetch(rg.miniApp.replace(/\/[^\/]*$/, '').replace(/^(https:\/\/[^\/]+).*$/, '$1') + '/api',
+          { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ azione: 'ping', api: rg.url }), muteHttpExceptions: true });
+        if (v.getResponseCode() === 200 || v.getResponseCode() === 502) {
+          const j = JSON.parse(v.getContentText());
+          veloce = j.veloce ? 'strato veloce attivo'
+            : j.database ? 'strato veloce spento: aggiungi questo URL app web alla variabile API_VELOCI su Cloudflare'
+            : 'strato veloce spento: manca il database D1 (variabile DB) su Cloudflare';
+        }
+      } catch (err) {}
+    }
+    add(giusta && ping ? 'OK' : 'ERRORE', 'Mini App (pagina ferie)',
       (giusta ? 'Pagina ok' : 'La pagina risponde ' + pag.getResponseCode() + ' o non e quella delle ferie') +
-      ' · ' + (ping ? 'collegamento al foglio ok' : 'il foglio non risponde alla pagina: pubblica una Nuova versione'));
+      ' · ' + (ping ? 'collegamento al foglio ok' : 'il foglio non risponde alla pagina: pubblica una Nuova versione') +
+      ' · ' + veloce);
   });
   prova('App web', () => {
     const url = regole_().url;
     if (!/\/exec$/.test(url)) { add('ERRORE', 'App web (Mini App)', 'Manca l\'URL in Impostazioni (riga "URL app web")'); return; }
-    const tpl = HtmlService.createTemplateFromFile('MiniApp'); tpl.u = ''; tpl.k = ''; tpl.stato = 'null'; tpl.evaluate();
     // la versione PUBBLICATA (non quella dell'editor): se ha un errore, Google risponde 200 con una pagina di errore
     const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
     const pagina = r.getContentText();
-    const rotta = /SyntaxError|ReferenceError|TypeError|Script function not found|Funzione script non trovata|has already been declared/i.exec(pagina);
-    const giusta = pagina.indexOf('Ferie Turno D') >= 0;
-    add(r.getResponseCode() === 200 && giusta && !rotta ? 'OK' : 'ERRORE', 'App web pubblicata (bot e Mini App)',
+    const giusta = pagina.indexOf('Ferie ' + nomeTurno_()) >= 0;   // il titolo c'e solo se doGet ha funzionato
+    const rotta = giusta ? null : erroreScript_(pagina);
+    add(r.getResponseCode() === 200 && giusta ? 'OK' : 'ERRORE', 'App web pubblicata (bot e Mini App)',
       r.getResponseCode() !== 200 ? 'Risponde ' + r.getResponseCode()
-        : rotta ? 'La versione pubblicata ha un errore (' + rotta[0] + '): Gestisci deployment > Modifica > Nuova versione'
-        : giusta ? 'Risponde 200 · pagina MiniApp ok'
+        : giusta ? 'Risponde 200 · ok'
+        : rotta ? 'La versione pubblicata ha un errore: ' + rotta + ' · Gestisci deployment > Modifica > Nuova versione'
         : 'Risponde con una pagina diversa dalla Mini App: pubblica una Nuova versione');
     const segreto = p.getProperty('WEBHOOK_SEGRETO');
     if (segreto) {
       const post = UrlFetchApp.fetch(url + '?s=' + segreto, { method: 'post', contentType: 'application/json', payload: '{}', muteHttpExceptions: true, followRedirects: true });
-      const t = post.getContentText(), err = /SyntaxError|ReferenceError|TypeError|Script function not found|Funzione script non trovata|has already been declared/i.exec(t);
+      const t = post.getContentText(), giusto = /gtvf-bot|Turno D bot/.test(t), err = giusto ? null : erroreScript_(t);
       add(post.getResponseCode() === 200 && !err ? 'OK' : 'ERRORE', 'Bot (doPost pubblicato)',
-        err ? 'La versione pubblicata non parte (' + err[0] + '): Gestisci deployment > Modifica > Nuova versione' : 'Risponde ' + post.getResponseCode());
+        err ? 'La versione pubblicata non parte: ' + err + ' · Gestisci deployment > Modifica > Nuova versione'
+            : 'Risponde ' + post.getResponseCode() + (giusto ? ' · ok' : ''));
     }
   });
 

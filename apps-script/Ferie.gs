@@ -25,22 +25,13 @@
  *
  * Mini App: il bottone "📅 Apri il calendario" (e il bottone Ferie accanto alla casella di testo, nella chat col bot)
  * apre un calendario del mese da compilare dentro Telegram: un tocco su un turno mette o toglie L.
- * La pagina e MiniApp.html, servita da doGet di questa stessa app web. Ogni persona ha il SUO indirizzo
- * (?u=<ID Telegram>&k=<firma>): la firma la calcola solo questo script con un codice segreto
+ * La pagina e statica (telegram-ferie-mini-app, su Cloudflare Pages) e chiede i dati a questa app web.
+ * Ogni persona ha il SUO indirizzo (?u=<ID Telegram>&k=<firma>): la firma la calcola solo questo script con un codice segreto
  * (proprieta WEBAPP_SEGRETO), quindi nessuno puo fingersi un altro. Il bottone con quell'indirizzo
  * il bot lo manda solo nella chat privata di quella persona.
  *
- * Installazione (una volta sola, nel file continuo "Turno D"):
- * 1. Aggiungi questo file (Ferie.gs) e MiniApp.html (File HTML, nome "MiniApp") al progetto Apps Script del file.
- * 2. Esegui "preparaFerie": aggiunge in fondo a Impostazioni le sezioni delle regole e della
- *    tabella Telegram, e crea il foglio "Log".
- * 3. Distribuisci > Nuova distribuzione > tipo "App web": Esegui come "Me", Chi ha accesso "Chiunque".
- *    Copia l'URL (finisce con /exec) in Impostazioni, riga "URL app web".
- * 4. Esegui "impostaWebhook" (rieseguilo dopo ogni aggiornamento di questo file). Da qui il bot risponde subito.
- *    Dopo ogni modifica al codice: Gestisci distribuzioni > modifica > Nuova versione (l'URL resta uguale).
- *    Per tornare alla lettura una volta all ora (getUpdates): esegui "togliWebhook".
- * 5. Controlla nella tabella Telegram di Impostazioni che i nomi siano quelli dei fogli Servizio. Gli ID si riempiono da soli.
- *    Per provare subito l'avviso nel canale: esegui "provaAvvisoFerie".
+ * Installazione: vedi docs/INSTALLAZIONE.md nel repository (in breve: preparaFerie, app web, URL in Impostazioni,
+ * aggiornaTurnoD). Dopo ogni modifica al codice: Gestisci distribuzioni > modifica > Nuova versione (l'URL resta uguale).
  */
 
 const FOGLIO_REGISTRO = 'Log';   // un solo foglio per ferie, controlli, listone e avvisi (Anni.gs, log_)
@@ -67,6 +58,7 @@ function preparaFerie() {
       ['Codice ferie', 'L', 'Codice scritto nei fogli Servizio'],
       ['URL app web', '', 'URL della distribuzione "App web" (finisce con /exec)'],
       URL_MINIAPP_RIGA,
+      SEDE_RIGA,
     ];
     if (vecchieRegole && vecchieRegole.getLastRow() > 1) {   // riprende i valori del vecchio foglio "Regole ferie"
       const vecchi = {};
@@ -105,7 +97,7 @@ function preparaFerie() {
   });
   foglioLog_();
   if (vecchieRegole || vecchiId)
-    ss.toast('Valori copiati in Impostazioni: ora puoi eliminare i fogli "Regole ferie" e "Telegram ferie".', 'Turno D', 10);
+    ss.toast('Valori copiati in Impostazioni: ora puoi eliminare i fogli "Regole ferie" e "Telegram ferie".', nomeTurno_(), 10);
 }
 
 /* ---------- tabella ID Telegram (Impostazioni, intervallo con nome TelegramFerie: Nome | ID | Nome su Telegram) ---------- */
@@ -124,7 +116,11 @@ function idRighe_() {
 }
 /** Scrive "valori" nella riga i della tabella, dalla colonna col (0 = Nome, 1 = ID, 2 = Nome su Telegram). */
 function idScrivi_(i, col, valori) { tabellaId_().offset(i, col, 1, valori.length).setValues([valori]); }
-function idSvuota_(i) { tabellaId_().offset(i, 0, 1, 3).clearContent(); tabellaId_().offset(i, 3).setValue(false); }
+function idSvuota_(i) {
+  const id = String(tabellaId_().offset(i, 1).getDisplayValue()).trim();
+  if (id) CacheService.getScriptCache().removeAll(['nome' + id, 'membro' + id]);   // la Mini App non lo riconosce piu subito
+  tabellaId_().offset(i, 0, 1, 3).clearContent(); tabellaId_().offset(i, 3).setValue(false);
+}
 function idAggiungi_(valori) {
   const i = idRighe_().findIndex(x => !x.nome && !x.id && !x.nick);
   if (i < 0) throw new Error('Tabella TelegramFerie piena: allunga l\'intervallo con nome in Impostazioni.');
@@ -158,14 +154,19 @@ function impostaWebhook() {
 }
 
 /** Bottone "Ferie" accanto alla casella di testo, nella chat privata di questa persona, con il suo indirizzo. */
-function menuPersonale_(chat, id) {
+function menuPersonale_(chat, id, sempre) {
   const url = urlMiniApp_(id);
-  if (url) tg_('setChatMenuButton', { chat_id: Number(chat), menu_button: { type: 'web_app', text: 'Ferie', web_app: { url: url } } });
+  if (!url) return;
+  // una chiamata a Telegram in meno per ogni messaggio: si rifa solo se l'indirizzo e cambiato (o ogni 6 ore)
+  const cache = CacheService.getScriptCache(), k = 'menu' + chat;
+  if (!sempre && cache.get(k) === url) return;
+  const r = tg_('setChatMenuButton', { chat_id: Number(chat), menu_button: { type: 'web_app', text: 'Ferie', web_app: { url: url } } });
+  if (r.ok) cache.put(k, url, 21600);
 }
 
 /** Rifa il bottone "Ferie" di tutti gli iscritti (dopo un cambio di indirizzo della Mini App). */
 function menuPerTutti_() {
-  idRighe_().filter(x => /^\d+$/.test(x.id)).forEach(x => { try { menuPersonale_(x.id, x.id); } catch (err) {} });
+  idRighe_().filter(x => x.nome && /^\d+$/.test(x.id)).forEach(x => { try { menuPersonale_(x.id, x.id, true); } catch (err) {} });
 }
 
 /** Torna alla lettura dei comandi dal controllo orario (getUpdates). */
@@ -192,7 +193,7 @@ function menuFerie_(menu) {
 /** Da menu: per provare il bot e la Mini App fuori dai giorni 1-5. Vale per tutti, per 2 ore. */
 function apriFeriePerProva() {
   PropertiesService.getScriptProperties().setProperty('FERIE_PROVA_FINO', String(Date.now() + 2 * 3600000));
-  try { SpreadsheetApp.getActive().toast('Compilazione ferie aperta per 2 ore (prova). Le L messe sono vere: toglile se non servono.', 'Turno D', 10); } catch (e) {}
+  try { SpreadsheetApp.getActive().toast('Compilazione ferie aperta per 2 ore (prova). Le L messe sono vere: toglile se non servono.', nomeTurno_(), 10); } catch (e) {}
 }
 function chiudiProvaFerie() { PropertiesService.getScriptProperties().deleteProperty('FERIE_PROVA_FINO'); }
 function provaFerieAttiva_() { return Date.now() < Number(PropertiesService.getScriptProperties().getProperty('FERIE_PROVA_FINO') || 0); }
@@ -240,7 +241,7 @@ function provaBot() {
  */
 function doPost(e) {
   if (e && e.parameter && e.parameter.api) return apiMiniApp_(e);   // pagina ferie su Cloudflare
-  const ok = HtmlService.createHtmlOutput('ok');
+  const ok = HtmlService.createHtmlOutput('ok').setTitle('gtvf-bot');   // il titolo serve al controllo completo
   const p = PropertiesService.getScriptProperties();
   const segreto = p.getProperty('WEBHOOK_SEGRETO');
   if (!segreto || !e || !e.parameter || e.parameter.s !== segreto || !e.postData) return ok;
@@ -292,11 +293,11 @@ function membroCanale_(id) {
   return si;
 }
 
-const NON_MEMBRO = 'Questo bot e solo per chi e iscritto al canale del Turno D.';
+function nonMembro_() { return 'Questo bot e solo per chi e iscritto al canale del ' + nomeTurno_() + '.'; }
 
 function messaggioPrivato_(m) {
   if (!m.from) return;
-  if (!membroCanale_(m.from.id)) { tg_('sendMessage', { chat_id: m.chat.id, text: NON_MEMBRO }); return; }
+  if (!membroCanale_(m.from.id)) { tg_('sendMessage', { chat_id: m.chat.id, text: nonMembro_() }); return; }
   registraId_(m.from);
   if (comandoAdmin_(m)) return;
   const nome = nomeDaTelegram_(m.from.id);
@@ -330,7 +331,7 @@ function scegliNome_(chat) {
 function tastoNome_(q) {
   const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
   if (!q.message || q.message.chat.type !== 'private') return risposta();
-  if (!membroCanale_(q.from.id)) return risposta(NON_MEMBRO);
+  if (!membroCanale_(q.from.id)) return risposta(nonMembro_());
   const chat = q.message.chat.id;
   const gia = nomeDaTelegram_(q.from.id);
   if (gia) { mostraFerie_(chat, gia, q.message.message_id, q.from.id); return risposta(); }
@@ -434,7 +435,7 @@ function pubblicaRegistrazione() {
   const me = tg_('getMe', {});
   if (!me.ok) throw new Error('getMe: ' + JSON.stringify(me));
   tg_('sendMessage', { chat_id: chatGruppo_(), parse_mode: 'HTML',
-    text: '<b>Registrazione al bot del Turno D</b>\n' +
+    text: '<b>Registrazione al bot del ' + nomeTurno_() + '</b>\n' +
       'Serve <b>una volta sola</b> per poter poi compilare le ferie da Telegram.\n' +
       'Tocca il bottone, poi <b>Avvia</b> nella chat del bot e scegli il tuo nome.',
     reply_markup: { inline_keyboard: [[{ text: '📝 Registrati al bot', url: 'https://t.me/' + me.result.username + '?start=reg' }]] } });
@@ -488,31 +489,13 @@ function tastoFerie_(q) {
   const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
   const dato = String(q.data || '');
   if (dato.indexOf('f|') !== 0 || !q.message || q.message.chat.type !== 'private') return risposta();
-  if (!membroCanale_(q.from.id)) return risposta(NON_MEMBRO);
+  if (!membroCanale_(q.from.id)) return risposta(nonMembro_());
   const nome = nomeDaTelegram_(q.from.id);
   if (!nome) return risposta('Non sei abilitato.');
   mostraFerie_(q.message.chat.id, nome, q.message.message_id, q.from.id);
   risposta('Usa il bottone 📅 Apri il calendario');
 }
 
-/** Mette o toglie il codice ferie a "nome" nel turno del giorno g ("yyyy-MM-dd"). Restituisce il messaggio per la persona. */
-function toccaFerie_(nome, g, da) {
-  const rg = regole_(), m = meseAperto_(rg, new Date());
-  const p = String(g).split('-').map(Number), data = new Date(p[0], p[1] - 1, p[2]);
-  if (!m || m.mese !== data.getMonth() || m.anno !== data.getFullYear() || !m.aperto) return 'Compilazione chiusa per questo mese.';
-  const t = (turniMese_(m, nome, rg) || []).find(x => x.g === g);
-  const dove = da === 'miniapp' ? ' (Mini App)' : '';
-  if (!t) return 'Turno non trovato.';
-  if (t.stato === 'occupato') return 'Qui c\'e ' + t.info + ': si cambia solo a mano nel foglio.';
-  if (t.stato === 'libero') {
-    if (!scriviFerie_(nome, data, rg.codice)) return 'Non riuscito, riprova.';
-    registra_(nome, data, t.tipo, 'Messa ' + rg.codice + dove);
-    return rg.codice + ' messo: ' + t.giorno + ' ' + t.sett + ' ' + t.tipo;
-  }
-  if (!scriviFerie_(nome, data, '')) return 'Non riuscito, riprova.';
-  registra_(nome, data, t.tipo, 'Tolta ' + rg.codice + dove);
-  return rg.codice + ' tolto: ' + t.giorno + ' ' + t.sett + ' ' + t.tipo;
-}
 
 /** Una riga "Ferie" nel foglio Log. */
 function registra_(nome, data, tipo, azione) {
@@ -534,7 +517,8 @@ function regole_() {
     chiusura: num('Chiusura al giorno', 5),
     codice: String(r['Codice ferie'] || 'L').trim(),
     url: String(r['URL app web'] || '').trim(),
-    miniApp: String(r['URL Mini App'] || '').trim(),   // pagina su Cloudflare Pages; vuota = pagina servita da Google
+    miniApp: String(r['URL Mini App'] || '').trim(),   // pagina ferie (Cloudflare Pages)
+    sede: String(r['Nome sede'] || '').trim(),          // es. "Distaccamento di ...": email, pagina ferie
   };
 }
 
@@ -574,104 +558,58 @@ function meseAperto_(rg, oggi) {
  * Turni D/N di un mese per una persona: [{ g, giorno, sett, tipo, stato, info }].
  * stato: libero | ferie (c'e il codice ferie) | occupato (c'e un altro codice, es. SP: non si tocca).
  */
-function turniMese_(m, nome, rg) {
-  const mese = m.mese, sh = foglioMese_(m.anno, m.mese);
-  if (!sh) return null;
-  const io = squadra_(sh).find(p => p.nome === nome);
+function turniMese_(m, nome, rg, dati) {
+  dati = dati || datiMese_(m, true);
+  if (!dati) return null;
+  const io = dati.squadra.find(p => p.nome === nome);
   if (!io) return null;
-  const date = sh.getRange('D3:AH3').getValues()[0];
-  const codici = sh.getRange(io.riga, 4, 1, 31).getDisplayValues()[0];
-  const turni = [];
-  date.forEach((d, c) => {
-    if (!(d instanceof Date) || d.getMonth() !== mese) return;
-    const pos = posizione_(d);
-    if (pos !== 2 && pos !== 3) return;
-    const mio = String(codici[c]).trim().replace(/^0$/, '');
-    turni.push({ g: giorno_(d), giorno: d.getDate(), sett: GIORNI_BREVI[d.getDay()], tipo: pos === 2 ? 'D' : 'N',
+  const codici = dati.codici[io.riga], turni = [];
+  dati.date.forEach((d, c) => {
+    if (!d || !d.tipo) return;
+    const mio = codici[c] || '';
+    turni.push({ g: d.g, giorno: d.giorno, sett: d.sett, tipo: d.tipo,
       stato: mio === rg.codice ? 'ferie' : mio ? 'occupato' : 'libero', info: mio });
   });
   return turni;
 }
 
-/** Scrive il codice ferie (o lo toglie, con codice vuoto) nel foglio Servizio. Non tocca mai altri codici. */
-function scriviFerie_(nome, data, codice) {
-  const sh = foglioDi_(data);
-  if (!sh) return false;
-  const io = squadra_(sh).find(p => p.nome === nome);
-  const date = sh.getRange('D3:AH3').getValues()[0];
-  const c = date.findIndex(d => d instanceof Date && giorno_(d) === giorno_(data));
-  if (!io || c < 0) return false;
-  const cella = sh.getRange(io.riga, 4 + c);
-  const ora = String(cella.getDisplayValue()).trim().replace(/^0$/, '');
-  if (codice) { if (ora && ora !== codice) return false; cella.setValue(codice); return true; }
-  if (ora !== regole_().codice) return false;
-  cella.clearContent();
-  return true;
-}
 
 /* =====================================================================
- * MINI APP DELLE FERIE (MiniApp.html)
- * La pagina la serve doGet. Telegram la apre con i dati firmati della persona (initData) nell'indirizzo:
- * la pagina li legge e li manda qui a ogni richiesta; qui si controlla la firma con il token del bot,
- * quindi nessuno puo fingersi un altro. Poi valgono le stesse regole dei bottoni in chat.
+ * MINI APP DELLE FERIE
+ * La pagina e statica (cartella telegram-ferie-mini-app del repository, su Cloudflare Pages) e non contiene dati.
+ * Il bot la apre con l'indirizzo  <URL Mini App>?api=<questa app web>&u=<ID Telegram>&k=<firma>
+ * e la pagina chiede tutto qui, con POST a /exec?api=1 (apiMiniApp_).
+ * Chi sei: la firma k (calcolata solo da questo script con WEBAPP_SEGRETO) oppure i dati firmati di Telegram
+ * (initData, controllati con il token del bot). Nessuno puo toccare i turni di un altro.
+ *
+ * Velocita: ogni chiamata legge il mese con UNA lettura del foglio, tenuta 2 minuti in CacheService;
+ * chi sei (iscritto al canale, nome) resta in cache 1 ora / 10 minuti. Le scritture rileggono sempre il foglio.
+ * La pagina mostra subito l'ultimo stato visto e salva i tocchi in gruppo, senza far aspettare.
  * ===================================================================== */
 
-function doGet(e) {
-  const t = HtmlService.createTemplateFromFile('MiniApp');
-  const q = (e && e.parameter) || {};
-  // solo numeri e la firma esadecimale: nient'altro arriva nella pagina
-  t.u = /^\d{1,15}$/.test(String(q.u || '')) ? String(q.u) : '';
-  t.k = /^[0-9a-f]{40}$/.test(String(q.k || '')) ? String(q.k) : '';
-  // il mese si prepara gia qui, dentro la pagina: si vede subito, senza una seconda chiamata al foglio
-  t.stato = 'null';
-  if (t.u && t.k) t.stato = JSON.stringify(miniAppStato({ u: t.u, k: t.k })).replace(/</g, '\\u003c');
-  return t.evaluate()
-    .setTitle('Ferie Turno D')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);   // Telegram Desktop e Web la aprono in un riquadro
-}
+/** Righe aggiunte nel tempo alla tabella delle regole ferie di Impostazioni. */
+const URL_MINIAPP_RIGA = ['URL Mini App', '', 'Indirizzo della pagina ferie, es. https://telegram-ferie-mini-app.pages.dev/turno-b-sede/ (vedi la documentazione)'];
+const SEDE_RIGA = ['Nome sede', '', 'Es. "Distaccamento di ...": in fondo alle email e in cima alla pagina ferie'];
 
-/** Indirizzo personale della Mini App per quell'ID Telegram, o '' se manca l'URL dell'app web. */
-function urlMiniApp_(id) {
-  const rg = regole_(), url = /^https:\/\/[^\s?#]+$/.test(rg.miniApp) ? rg.miniApp : rg.url;
-  if (!/\/exec$/.test(rg.url) || !id) return '';
-  return url + '?u=' + encodeURIComponent(String(id)) + '&k=' + firmaMiniApp_(id);
-}
-
-/** Riga "URL Mini App" nella tabella delle regole ferie di Impostazioni. */
-const URL_MINIAPP_RIGA = ['URL Mini App', '', 'Indirizzo della pagina ferie su Cloudflare Pages (https://...pages.dev). Vuoto = pagina servita da Google'];
-
-/** Aggiunge la riga "URL Mini App" sotto le regole ferie, se manca (usa la riga vuota sotto la tabella). */
+/** Aggiunge sotto le regole ferie le righe che mancano (usa le righe vuote sotto la tabella). */
 function rigaMiniApp_() {
-  const ss = SpreadsheetApp.getActive(), rng = ss.getRangeByName('FerieRegole');
-  if (!rng) return;
-  if (rng.getValues().some(x => String(x[0]).trim() === URL_MINIAPP_RIGA[0])) return;
-  const sh = rng.getSheet(), sotto = sh.getRange(rng.getLastRow() + 1, rng.getColumn(), 1, 3);
-  if (sotto.getValues()[0].some(v => v !== '')) sh.insertRowAfter(rng.getLastRow());
-  sotto.setValues([URL_MINIAPP_RIGA]);
-  ss.setNamedRange('FerieRegole', sh.getRange(rng.getRow(), rng.getColumn(), rng.getNumRows() + 1, rng.getNumColumns()));
+  [URL_MINIAPP_RIGA, SEDE_RIGA].forEach(riga => {
+    const ss = SpreadsheetApp.getActive(), rng = ss.getRangeByName('FerieRegole');
+    if (!rng) return;
+    if (rng.getValues().some(x => String(x[0]).trim() === riga[0])) return;
+    const sh = rng.getSheet(), sotto = sh.getRange(rng.getLastRow() + 1, rng.getColumn(), 1, 3);
+    if (sotto.getValues()[0].some(v => v !== '')) sh.insertRowAfter(rng.getLastRow());
+    sotto.setValues([riga]);
+    ss.setNamedRange('FerieRegole', sh.getRange(rng.getRow(), rng.getColumn(), rng.getNumRows() + 1, rng.getNumColumns()));
+  });
   REGOLE_LETTE = null;
 }
 
-/**
- * Chiamate della pagina ferie su Cloudflare: POST a /exec?api=1 con corpo testo JSON
- * { azione: 'stato' | 'tocca' | 'ping', u, k, initData, g }. Risposta JSON (ContentService: Google aggiunge
- * l'intestazione che permette di leggerla da un altro sito). Stesse regole e stessa firma della pagina di Google.
- */
-function apiMiniApp_(e) {
-  let r;
-  try {
-    const d = JSON.parse((e.postData && e.postData.contents) || '{}');
-    const acc = { u: /^\d{1,15}$/.test(String(d.u || '')) ? String(d.u) : '',
-                  k: /^[0-9a-f]{40}$/.test(String(d.k || '')) ? String(d.k) : '',
-                  initData: String(d.initData || '').slice(0, 4096) };
-    if (d.azione === 'ping') r = { ok: true };
-    else if (d.azione === 'tocca') r = miniAppTocca(acc, String(d.g || ''));
-    else r = miniAppStato(acc);
-  } catch (err) {
-    r = { errore: 'Richiesta non valida.' };
-  }
-  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+/** Indirizzo personale della Mini App per quell'ID Telegram, o '' se mancano gli indirizzi in Impostazioni. */
+function urlMiniApp_(id) {
+  const rg = regole_();
+  if (!id || !/\/exec$/.test(rg.url) || !/^https:\/\/[^\s?#]+$/.test(rg.miniApp)) return '';
+  return rg.miniApp + '?api=' + encodeURIComponent(rg.url) + '&u=' + encodeURIComponent(String(id)) + '&k=' + firmaMiniApp_(id);
 }
 
 /** Firma dell'ID con il codice segreto dello script (creato la prima volta). */
@@ -683,51 +621,87 @@ function firmaMiniApp_(id) {
     .map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('').slice(0, 40);
 }
 
-/** Dalla pagina: stato del mese da compilare per chi la apre. acc = { u, k, initData }. */
-function miniAppStato(acc) {
-  try {
-    return statoMiniApp_(utenteMiniApp_(acc));
-  } catch (err) {
-    return { errore: String(err.message || err) };
+/**
+ * GET dell'app web: non serve piu la pagina (sta su Cloudflare). Chi apre un vecchio bottone trova qui
+ * il collegamento al calendario. Il titolo "Ferie Turno D" serve al controllo completo.
+ */
+function doGet(e) {
+  const q = (e && e.parameter) || {}, rg = regole_();
+  const u = /^\d{1,15}$/.test(String(q.u || '')) ? String(q.u) : '';
+  const k = /^[0-9a-f]{40}$/.test(String(q.k || '')) ? String(q.k) : '';
+  let corpo = '<p>Apri il calendario dal bot del ' + esc_(nomeTurno_()) + ': scrivi <b>/ferie</b> al bot.</p>';
+  if (u && k && firmaMiniApp_(u) === k && urlMiniApp_(u)) {
+    corpo = '<p><a style="display:inline-block;padding:12px 20px;background:#2481cc;color:#fff;border-radius:10px;text-decoration:none" target="_top" href="' +
+      esc_(urlMiniApp_(u)) + '">📅 Apri il calendario</a></p>';
   }
-}
-
-/** Dalla pagina: tocco su un turno (g = "yyyy-MM-dd"). Restituisce il messaggio e lo stato aggiornato. */
-function miniAppTocca(acc, g) {
-  try {
-    const nome = utenteMiniApp_(acc);
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) return { errore: 'Il foglio e occupato, riprova tra poco.' };
-    let msg;
-    try { msg = toccaFerie_(nome, String(g), 'miniapp'); SpreadsheetApp.flush(); }
-    finally { lock.releaseLock(); }
-    const stato = statoMiniApp_(nome);
-    stato.messaggio = msg;
-    return stato;
-  } catch (err) {
-    return { errore: String(err.message || err) };
-  }
+  return HtmlService.createHtmlOutput('<div style="font:16px sans-serif;text-align:center;margin-top:40px">' + corpo + '</div>')
+    .setTitle('Ferie ' + nomeTurno_())
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 /**
- * Chi apre la pagina: dall'indirizzo personale (u + firma k) oppure, se Telegram li passa, dai dati firmati
- * di Telegram (initData, controllati con il token del bot). Restituisce il nome come nei fogli Servizio.
+ * Chiamate della pagina ferie: POST a /exec?api=1, corpo testo JSON
+ * { azione: 'stato' | 'imposta' | 'tocca' | 'ping', u, k, initData, fresco, lista: [{ g, ferie, v }], g, via }.
+ * Risposta JSON (ContentService: la puo leggere anche una pagina di un altro sito).
+ * via = 'cf': la richiesta arriva dallo strato veloce di Cloudflare, che ha gia risposto alla persona:
+ * se il foglio rifiuta qualcosa, il bot glielo scrive in chat.
+ */
+function apiMiniApp_(e) {
+  let r;
+  try {
+    const d = JSON.parse((e.postData && e.postData.contents) || '{}');
+    const acc = { u: /^\d{1,15}$/.test(String(d.u || '')) ? String(d.u) : '',
+                  k: /^[0-9a-f]{40}$/.test(String(d.k || '')) ? String(d.k) : '',
+                  initData: String(d.initData || '').slice(0, 4096) };
+    if (d.azione === 'ping') r = { ok: true };
+    else {
+      const nome = utenteMiniApp_(acc);
+      if (d.azione === 'imposta') {
+        r = impostaFerie_(nome, Array.isArray(d.lista) ? d.lista.slice(0, 62) : []);
+        if (d.via === 'cf' && acc.u && r.rifiuti && r.rifiuti.length) avvisaRifiuti_(acc.u, r.rifiuti);
+      }
+      else if (d.azione === 'tocca') r = impostaFerie_(nome, [{ g: String(d.g || ''), ferie: null }]);   // pagina vecchia
+      else r = statoMiniApp_(nome, !!d.fresco);
+    }
+  } catch (err) {
+    r = { errore: String(err && err.message || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Lo strato veloce aveva gia detto "salvato": se il foglio rifiuta, lo si dice alla persona in chat. */
+function avvisaRifiuti_(id, rifiuti) {
+  try {
+    tg_('sendMessage', { chat_id: Number(id), parse_mode: 'HTML',
+      text: '⚠️ <b>Ferie non salvate nel foglio</b>\n' + rifiuti.map(esc_).join('\n') + '\nRiapri il calendario per vedere com\'e adesso.' });
+  } catch (err) {}
+}
+
+/**
+ * Chi apre la pagina: dall'indirizzo personale (u + firma k) oppure dai dati firmati di Telegram (initData).
+ * Restituisce il nome come nei fogli Servizio.
  */
 function utenteMiniApp_(acc) {
   acc = acc || {};
   let id = '';
   const u = String(acc.u || ''), k = String(acc.k || '');
   if (u && k) {
-    if (firmaMiniApp_(u) !== k) throw new Error('Indirizzo non valido: apri il calendario dal bot del Turno D (scrivi /ferie).');
+    if (firmaMiniApp_(u) !== k) throw new Error('Indirizzo non valido: apri il calendario dal bot (scrivi /ferie).');
     id = u;
   } else if (acc.initData) {
     id = String(idDaInitData_(acc.initData));
   } else {
-    throw new Error('Apri il calendario dal bot del Turno D su Telegram (scrivi /ferie al bot).');
+    throw new Error('Apri il calendario dal bot su Telegram (scrivi /ferie al bot).');
   }
-  if (!membroCanale_(id)) throw new Error(NON_MEMBRO);
-  const nome = nomeDaTelegram_(id);
-  if (!nome) throw new Error('Prima collegati: scrivi /start al bot e tocca il tuo nome. Poi riapri il calendario.');
+  const cache = CacheService.getScriptCache(), kn = 'nome' + id;
+  let nome = cache.get(kn);
+  if (!nome) {
+    if (!membroCanale_(id)) throw new Error(nonMembro_());
+    nome = nomeDaTelegram_(id);
+    if (!nome) throw new Error('Prima collegati: scrivi /start al bot e tocca il tuo nome. Poi riapri il calendario.');
+    cache.put(kn, nome, 600);
+  }
   return nome;
 }
 
@@ -739,7 +713,7 @@ function idDaInitData_(initData) {
     if (i > 0) dati[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, '%20'));
   });
   const firma = dati.hash;
-  if (!firma || !dati.user) throw new Error('Apri il calendario dal bot del Turno D su Telegram.');
+  if (!firma || !dati.user) throw new Error('Apri il calendario dal bot su Telegram.');
   delete dati.hash;
   const controllo = Object.keys(dati).sort().map(k => k + '=' + dati[k]).join('\n');
   const token = PropertiesService.getScriptProperties().getProperty('TELEGRAM_TOKEN');
@@ -751,16 +725,16 @@ function idDaInitData_(initData) {
   return JSON.parse(dati.user).id;
 }
 
-/** Tutto quello che serve alla pagina per disegnare il mese. */
-function statoMiniApp_(nome) {
-  const rg = regole_(), oggi = new Date(), m = meseAperto_(rg, oggi);
+/** Tutto quello che serve alla pagina per disegnare il mese. fresco = rilegge il foglio (bottone Aggiorna). */
+function statoMiniApp_(nome, fresco, dati) {
+  const rg = regole_(), m = meseAperto_(rg, new Date());
   if (!m) return { nome: nome, errore: 'Il mese da compilare non c\'e ancora nel file. Avvisa il capo turno.' };
-  const turni = turniMese_(m, nome, rg);
+  const turni = turniMese_(m, nome, rg, dati || datiMese_(m, fresco));
   if (!turni) return { nome: nome, errore: 'Non trovo "' + nome + '" nel foglio ' + nomeFoglio_(m.anno, m.mese) + '. Avvisa il capo turno.' };
   const primo = new Date(m.anno, m.mese, 1);
   return {
-    nome: nome,
-    mese: NOMI_MESI[m.mese], anno: m.anno,
+    nome: nome, turno: nomeTurno_(), sede: rg.sede,
+    mese: NOMI_MESI[m.mese], anno: m.anno, chiave: m.anno + '-' + (m.mese + 1),
     giorni: new Date(m.anno, m.mese + 1, 0).getDate(),
     inizioSett: (primo.getDay() + 6) % 7,   // 0 = lunedi
     aperto: m.aperto, prova: m.prova,
@@ -770,4 +744,87 @@ function statoMiniApp_(nome) {
     turni: turni,
     inFerie: turni.filter(t => t.stato === 'ferie').length,
   };
+}
+
+/**
+ * Mette (ferie = true) o toglie (false) il codice ferie nei turni della lista; ferie = null inverte.
+ * Una sola lettura del foglio, poi solo le celle che cambiano. Restituisce lo stato e i messaggi.
+ */
+function impostaFerie_(nome, lista) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { errore: 'Il foglio e occupato, riprova tra poco.' };
+  try {
+    const rg = regole_(), m = meseAperto_(rg, new Date());
+    if (!m) return { errore: 'Il mese da compilare non c\'e ancora nel file.' };
+    const dati = datiMese_(m, true);
+    const stato = () => statoMiniApp_(nome, false, dati);
+    if (!m.aperto) { const s = stato(); s.messaggio = 'Compilazione chiusa per questo mese.'; s.rifiuti = lista.length ? [s.messaggio] : []; return s; }
+    const io = dati.squadra.find(p => p.nome === nome);
+    if (!io) return stato();
+    const sh = foglioMese_(m.anno, m.mese), riga = dati.codici[io.riga], msg = [], rifiuti = [];
+    const cache = CacheService.getScriptCache();
+    let messi = 0, tolti = 0;
+    lista.forEach(x => {
+      const c = dati.date.findIndex(d => d && d.g === String(x.g));
+      if (c < 0) { msg.push('Turno non trovato.'); return; }
+      // tocchi arrivati in disordine dallo strato veloce: vale il piu recente (v = ora del tocco)
+      const v = Number(x.v) || 0, kv = 'fv' + io.riga + '|' + x.g;
+      if (v) { if (v < Number(cache.get(kv) || 0)) return; cache.put(kv, String(v), 21600); }
+      const ora = riga[c], d = dati.date[c], vuole = x.ferie === null ? ora !== rg.codice : !!x.ferie;
+      if (ora && ora !== rg.codice) {
+        const t = d.giorno + ': c\'e ' + ora + ', si cambia solo nel foglio.';
+        msg.push(t);
+        if (vuole) rifiuti.push(d.sett + ' ' + d.giorno + ' ' + NOMI_MESI[m.mese] + ': c\'e ' + ora + '.');
+        return;
+      }
+      if (vuole === (ora === rg.codice)) return;   // gia cosi
+      const data = new Date(m.anno, m.mese, d.giorno), cella = sh.getRange(io.riga, 4 + c);
+      if (vuole) cella.setValue(rg.codice); else cella.clearContent();
+      riga[c] = vuole ? rg.codice : '';
+      if (vuole) messi++; else tolti++;
+      registra_(nome, data, d.tipo, (vuole ? 'Messa ' : 'Tolta ') + rg.codice + ' (Mini App)');
+    });
+    SpreadsheetApp.flush();
+    salvaDatiMese_(m, dati);
+    const s = stato();
+    if (messi || tolti) msg.unshift('Salvato: ' + [messi ? messi + ' ' + rg.codice + ' messe' : '', tolti ? tolti + ' ' + rg.codice + ' tolte' : ''].filter(String).join(', ') + '.');
+    s.messaggio = msg.join(' ');
+    s.rifiuti = rifiuti;
+    return s;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Il mese con UNA lettura del foglio Servizio (C3:AH25): date con D/N, squadra, codici.
+ * Tenuto 2 minuti in cache (le modifiche a mano nel foglio si vedono al massimo dopo 2 minuti, o con Aggiorna).
+ */
+function datiMese_(m, fresco) {
+  const cache = CacheService.getScriptCache(), chiave = 'mese' + m.anno + '-' + m.mese;
+  if (!fresco) {
+    const c = cache.get(chiave);
+    if (c) { try { return JSON.parse(c); } catch (err) {} }
+  }
+  const sh = foglioMese_(m.anno, m.mese);
+  if (!sh) return null;
+  const v = sh.getRange(3, 3, RIGA_PRIMA + RIGHE_SQUADRA - 3, 32).getValues();   // C3:AH25
+  const date = v[0].slice(1).map(d => {
+    if (!(d instanceof Date) || d.getMonth() !== m.mese) return null;
+    const pos = posizione_(d);
+    return { g: giorno_(d), giorno: d.getDate(), sett: GIORNI_BREVI[d.getDay()], tipo: pos === 2 ? 'D' : pos === 3 ? 'N' : '' };
+  });
+  const squadra = [], codici = {};
+  for (let i = RIGA_PRIMA - 3; i < v.length; i++) {
+    const nome = String(v[i][0]).trim();
+    if (!nome || nome === '0') continue;
+    squadra.push({ nome: nome, riga: i + 3 });
+    codici[i + 3] = v[i].slice(1).map(x => String(x).trim().replace(/^0$/, ''));
+  }
+  const dati = { date: date, squadra: squadra, codici: codici };
+  salvaDatiMese_(m, dati);
+  return dati;
+}
+function salvaDatiMese_(m, dati) {
+  try { CacheService.getScriptCache().put('mese' + m.anno + '-' + m.mese, JSON.stringify(dati), 120); } catch (err) {}
 }
