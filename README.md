@@ -7,6 +7,7 @@ Gratis, senza server da gestire, per qualunque turno e sede.
 
 [Installazione passo per passo](https://telegram-ferie-mini-app.pages.dev/installa/) ·
 [Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/) ·
+[Guida per gli admin](https://telegram-ferie-mini-app.pages.dev/admin/) ·
 [Documentazione](#1-cosè)
 
 ![Google Apps Script](https://img.shields.io/badge/Google_Apps_Script-18181b?style=flat-square&logo=googleappsscript&logoColor=white)
@@ -37,7 +38,7 @@ flowchart LR
 | Sei... | Parti da qui |
 |---|---|
 | Nella squadra e devi solo usarlo | [Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/): canale, registrazione al bot, ferie |
-| Admin del turno | [Uso di tutti i giorni](#6-uso-di-tutti-i-giorni): comandi `/invia`, `/listone`, `/controllo`, `/prova` |
+| Admin del turno | [Guida per gli admin](https://telegram-ferie-mini-app.pages.dev/admin/): comandi, invii a mano, avvisi, orari, squadra |
 | Chi lo installa in un altro turno o sede | [Installazione](https://telegram-ferie-mini-app.pages.dev/installa/), poi [capitolo 4](#4-installazione-passo-per-passo) |
 
 ---
@@ -134,6 +135,9 @@ Esiste anche una **pagina di installazione** con gli stessi passi da spuntare, l
 
 Per chi usa soltanto il bot c'è la **guida per la squadra**: come registrarsi e come compilare le ferie, con le immagini. Mandatela nel canale e fissatela in alto.
 <https://telegram-ferie-mini-app.pages.dev/guida/>
+
+Per gli admin c'è la **guida per gli admin**: comandi del bot, invii a mano con `/invia`, avvisi, orari automatici, gestione della squadra.
+<https://telegram-ferie-mini-app.pages.dev/admin/>
 
 ## 4. Installazione, passo per passo
 
@@ -308,6 +312,7 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
   - `/listone`: invia ora il listone;
   - `/controllo`: controllo completo;
   - `/prova`: apre la compilazione ferie per 2 ore, per provare. Le L messe sono vere.
+- **Registrazione con conferma**: chi scrive al bot la prima volta scrive il proprio cognome e tocca il suo nome; gli admin ricevono in privato **Approva / Rifiuta**. Solo dopo l'ID Telegram viene scritto nella tabella. Il canale può essere pubblico: l'elenco dei nomi non si mostra a nessuno. Senza admin nella tabella (prima installazione) il collegamento è diretto.
 - **Foglio Log**: una riga per ogni ferie messa o tolta, listone, invio dal bot, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
 - **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin.
 
@@ -395,6 +400,6 @@ Da lì ogni modifica su GitHub si pubblica da sola in un minuto.
 |---|---|---|
 | `apps-script/` | `Codice.gs`, `Anni.gs`, `Ferie.gs`, `appsscript.json` | Estensioni → Apps Script del file Google |
 | `functions/` | `api.js`: lo strato veloce (facoltativo, sezione 5.1) | Cloudflare Pages, da solo |
-| `telegram-ferie-mini-app/` | Pagina ferie (`index.html`, `app.js`, `stile.css`, `config.js`), pagina di installazione (`installa/`), guida per la squadra (`guida/`), stile comune delle due pagine (`sito.css`), intestazioni di sicurezza (`_headers`) | Cloudflare Pages |
+| `telegram-ferie-mini-app/` | Pagina ferie (`index.html`, `app.js`, `stile.css`, `config.js`), pagina di installazione (`installa/`), guida per la squadra (`guida/`), guida per gli admin (`admin/`), stile comune di queste pagine (`sito.css`), intestazioni di sicurezza (`_headers`) | Cloudflare Pages |
 
 Licenza: uso libero per squadre e distaccamenti dei Vigili del Fuoco. Nessuna garanzia: provate sempre su una copia prima di usarlo per davvero.

@@ -16,10 +16,11 @@
  * Si attiva solo se:
  *  - il progetto Pages ha un database D1 collegato con nome variabile DB, e
  *  - l'indirizzo /exec del foglio e nella variabile API_VELOCI (uno o piu indirizzi, separati da spazi o virgole).
- * Altrimenti fa solo da passacarte verso Apps Script (e la pagina, se vuole, chiama Apps Script direttamente).
+ * Altrimenti risponde 404 e la pagina chiama Apps Script direttamente.
  *
  * Sicurezza:
- *  - inoltra solo a indirizzi https://script.google.com/macros/s/.../exec (non e un proxy aperto);
+ *  - parla solo con gli indirizzi /exec scritti in API_VELOCI: per qualunque altro indirizzo risponde 404
+ *    e la pagina chiama il foglio direttamente (nessun inoltro verso app web di altri);
  *  - un mese salvato si legge solo con lo stesso indirizzo personale firmato (u + k) che Apps Script
  *    ha gia accettato: la chiave della riga e SHA-256(api|u|k);
  *  - le righe vecchie (45 giorni) si cancellano da sole.
@@ -47,11 +48,16 @@ export async function onRequestPost(ctx) {
   if (Array.isArray(d.lista)) corpo.lista = d.lista.slice(0, 62).map(x => ({ g: String(x && x.g || ''), ferie: !!(x && x.ferie) }));
 
   const attivo = !!env.DB && elenco(env.API_VELOCI).includes(api);   // strato veloce acceso per questo foglio
+  // indirizzo non nostro (o strato spento): niente inoltro, la pagina chiama il foglio direttamente
+  if (!attivo) {
+    if (corpo.azione === 'ping') return json({ veloce: false, database: !!env.DB });
+    return json({ errore: 'Strato veloce non attivo per questo foglio.' }, 404);
+  }
   if (corpo.azione === 'ping') {
     try { const r = await origine(api, corpo); r.veloce = attivo; r.database = !!env.DB; return json(r); }
     catch (e) { return json({ errore: 'Il foglio non risponde (' + e.message + ').', veloce: attivo, database: !!env.DB }, 502); }
   }
-  if (!attivo || !corpo.u || !corpo.k) {
+  if (!corpo.u || !corpo.k) {
     // passacarte: la richiesta continua anche se la persona chiude la pagina
     const p = origine(api, corpo);
     ctx.waitUntil(p.catch(() => {}));

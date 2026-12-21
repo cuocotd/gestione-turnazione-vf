@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guida per gli admin · Gestione turnazione VF</title>
+<meta name="description" content="Comandi del bot, invii a mano, avvisi, orari automatici e gestione della squadra per gli admin del turno.">
+<link rel="stylesheet" href="/sito.css">
+</head>
+<body>
+<header class="testata">
+  <div class="dentro">
+    <a class="marchio" href="#inizio"><span class="logo">VF</span> Guida per gli admin</a>
+    <div class="avanzamento"><div class="barra"><div class="pieno" id="lettura"></div></div></div>
+    <nav><a href="#comandi">Comandi</a><a href="#invii">Invii</a><a href="#orari">Orari</a><a href="#squadra">Squadra</a><a href="#problemi">Problemi</a></nav>
+  </div>
+</header>
+
+<div class="pagina sola">
+  <main>
+    <section class="apertura" id="inizio">
+      <h1>Gestire il turno dal telefono</h1>
+      <p class="sotto">Il bot fa quasi tutto da solo. Da admin ricevi gli avvisi in privato e hai qualche comando in più per inviare a mano, controllare e provare.</p>
+      <div class="tre">
+        <a href="#diventa"><div class="n">1</div><b>Diventa admin</b><small>Una spunta nel foglio</small></a>
+        <a href="#comandi"><div class="n">2</div><b>I comandi</b><small>/invia, /listone, /controllo, /prova</small></a>
+        <a href="#avvisi"><div class="n">3</div><b>Gli avvisi</b><small>Cosa ti scrive il bot e cosa fare</small></a>
+      </div>
+    </section>
+
+    <section class="capitolo" id="diventa">
+      <h2><span class="n">1</span>Diventa admin</h2>
+      <p class="quando">Una volta sola, dal computer.</p>
+      <ol class="mosse">
+        <li>Registrati al bot come tutti (messaggio fissato nel canale, poi il tuo nome).</li>
+        <li>Nel file Google apri <b>Impostazioni</b>, tabella <b>Telegram</b>, e spunta la casella <b>Admin</b> accanto al tuo nome.</li>
+        <li>In <b>Estensioni → Apps Script</b> esegui <code>aggiornaTurnoD</code>.<br><small>Serve solo a mostrarti i comandi admin nel menu del bot. Gli avvisi arrivano già dalla spunta.</small></li>
+        <li>Nella chat del bot tocca il menu dei comandi: ora vedi anche <b class="bottone">/invia</b> <b class="bottone">/listone</b> <b class="bottone">/controllo</b> <b class="bottone">/prova</b>.</li>
+      </ol>
+      <p class="nota">Per togliere un admin basta togliere la spunta. Gli admin possono essere più di uno: gli avvisi arrivano a tutti.</p>
+    </section>
+
+    <section class="capitolo" id="comandi">
+      <h2><span class="n">2</span>I comandi</h2>
+      <p class="quando">Si scrivono nella chat privata con il bot. Chi non è admin riceve "Comando riservato agli admin".</p>
+      <div class="comandi">
+        <div><code>/invia</code><span><b>Invii a mano</b>Listone, ferie al CT, buoni pasto al CD, quota mensa. Chiede conferma e poi dice com'è andata.</span></div>
+        <div><code>/listone</code><span><b>Listone subito</b>Manda nel canale il listone del prossimo turno, senza conferma.</span></div>
+        <div><code>/controllo</code><span><b>Controllo completo</b>Controlla file, orari, bot, pagina ferie ed email. Risponde con i punti da guardare.</span></div>
+        <div><code>/prova</code><span><b>Ferie aperte per 2 ore</b>Per provare il calendario quando la compilazione è chiusa. Le L che metti sono vere.</span></div>
+        <div><code>/ferie</code><span><b>Le tue ferie</b>Come per tutti: riepilogo e bottone del calendario.</span></div>
+        <div><code>/nota testo</code><span><b>Nota per il prossimo turno</b>Nel canale o nel gruppo. Esce nel listone, o a inizio turno se il listone è già partito.</span></div>
+      </div>
+    </section>
+
+    <section class="capitolo" id="invii">
+      <h2><span class="n">3</span>Inviare a mano con /invia</h2>
+      <p class="quando">Quando un invio automatico non è partito, è da rifare, o serve prima del solito.</p>
+      <div class="affianco">
+        <div>
+          <ol class="mosse">
+            <li>Scrivi <b class="bottone">/invia</b> al bot. Escono quattro tasti.</li>
+            <li>Scegli cosa inviare e, se serve, il mese. Il bot ti mostra a chi va (canale o indirizzo email) e aspetta la conferma.</li>
+            <li>Mentre lavora il messaggio dice "Invio in corso". Può volerci fino a un minuto.</li>
+            <li>Alla fine leggi il resoconto: ora, destinatario, invii email rimasti oggi. Puoi toccare <b class="bottone">Rinvia</b>, <b class="bottone">Altro invio</b> o <b class="bottone">Chiudi</b>.</li>
+          </ol>
+          <div class="schede">
+            <div><b>Listone del prossimo turno</b><small>Nel canale. Mostra prima giorno e turno.</small></div>
+            <div><b>Ferie al CT</b><small>Email con il PDF. Mese corrente e prossimo, o uno solo.</small></div>
+            <div><b>Buoni pasto al CD</b><small>Email con il PDF firmato. Mese scorso o in corso.</small></div>
+            <div><b>Quota mensa</b><small>Nel canale: quota di ognuno e totale del mese.</small></div>
+          </div>
+        </div>
+        <div class="telefono" aria-hidden="true"><div class="schermo">
+          <div class="barra-chat"><span class="av">BOT</span><div>Bot del turno<small>bot</small></div></div>
+          <div class="messaggi">
+            <div class="fumetto mio">/invia</div>
+            <div class="fumetto"><b>Cosa vuoi inviare?</b><br>Prima di partire ti chiedo conferma.
+              <span class="tasto">Listone del prossimo turno</span><span class="tasto evidenza">Ferie al CT (email)</span><span class="tasto">Buoni pasto al CD (email)</span><span class="tasto">Quota mensa nel canale</span></div>
+            <div class="fumetto"><b>Ferie Marzo e Aprile</b><br>Email inviata alle 09:12.<br><small>Gmail l'ha presa in carico. Invii rimasti oggi: 96.</small>
+              <span class="tasti"><span class="tasto">Rinvia</span><span class="tasto">Altro invio</span></span><span class="tasto">Chiudi</span></div>
+          </div>
+          <div class="scrivi"><span class="menu">Ferie</span> Messaggio</div>
+        </div></div>
+      </div>
+      <p class="nota">Toccare due volte lo stesso tasto non invia due volte. Google dice solo se ha preso l'email, non se è arrivata: se un indirizzo è sbagliato, l'errore di consegna arriva nella casella Gmail del turno. Ogni invio finisce nel foglio Log con tipo Invio.</p>
+    </section>
+
+    <section class="capitolo" id="avvisi">
+      <h2><span class="n">4</span>Gli avvisi in privato</h2>
+      <p class="quando">Arrivano solo agli admin, mai nel canale.</p>
+      <div class="comandi">
+        <div><code>Listone</code><span><b>Il listone non è partito</b>Lo script ha già riprovato dopo 5 e 10 minuti e continua ogni ora per 6 ore. Se serve subito: <code>/listone</code>.</span></div>
+        <div><code>Controllo</code><span><b>Punti da guardare</b>Ogni mattina il controllo completo scrive solo se qualcosa non va. Ogni riga dice cosa manca.</span></div>
+        <div><code>Mese</code><span><b>Cambio mese non riuscito</b>Lo script riprova da solo ogni ora. Se l'avviso torna, guarda il Log, tipo Mese.</span></div>
+        <div><code>Registrazione</code><span><b>Richiesta di registrazione</b>Una persona chiede di collegarsi a un nome. Approva o Rifiuta: senza conferma non entra.</span></div>
+        <div><code>Ferie</code><span><b>Ferie non salvate</b>Lo riceve chi ha toccato un turno dove nel frattempo c'era un altro codice. Il foglio vince sempre.</span></div>
+      </div>
+    </section>
+
+    <section class="capitolo" id="orari">
+      <h2><span class="n">5</span>Cosa fa il bot da solo</h2>
+      <p class="quando">Non serve fare niente: questi sono gli orari da conoscere.</p>
+      <div class="orari">
+        <div><b>07:55</b>Lavori del giorno<br><small>Nel canale, dai Lavori programmati</small></div>
+        <div><b>08:05 · 20:05</b>Fine turno<br><small>Listone del turno dopo, note, ferie e rinforzi se sono cambiati</small></div>
+        <div><b>Ogni ora</b>Recuperi<br><small>Rifà quello che non è partito, controllo della mattina</small></div>
+        <div><b>Giorno 1</b>Cambio mese<br><small>Nuovo mese, archivio, buoni pasto al CD e quota mensa nel canale</small></div>
+        <div><b>Prima del 16</b>Ferie al CT<br><small>Ultimo diurno prima del 16: email con il mese dopo</small></div>
+        <div><b>1 gennaio</b>Pulizia<br><small>Personale ripulito da chi non c'è più, archivio dell'anno</small></div>
+      </div>
+    </section>
+
+    <section class="capitolo" id="squadra">
+      <h2><span class="n">6</span>La squadra</h2>
+      <p class="quando">Persone che arrivano, cambiano o vanno via.</p>
+      <details class="domanda"><summary>Arriva una persona nuova</summary><p>Aggiungila in <b>Personale</b> e nella tabella <b>Telegram</b> di Impostazioni, senza ID. Poi si registra dal messaggio fissato nel canale e tu approvi la richiesta.</p></details>
+      <details class="domanda"><summary>Mi arriva "Richiesta di registrazione"</summary><p>Qualcuno ha scritto il suo cognome al bot e ha scelto un nome. Tocca <b>Approva</b> solo se il nome su Telegram è davvero quella persona, altrimenti <b>Rifiuta</b>. Il canale è pubblico: senza la tua conferma nessuno può collegarsi a un nome. La richiesta arriva a tutti gli admin; basta che risponda uno.</p></details>
+      <details class="domanda"><summary>Qualcuno ha scelto il nome sbagliato</summary><p>In Impostazioni, tabella Telegram, cancella l'ID in quella riga. La persona si registra di nuovo e sceglie il nome giusto.</p></details>
+      <details class="domanda"><summary>Il messaggio "Registrati al bot" non c'è più nel canale</summary><p>In Apps Script esegui <code>pubblicaRegistrazione</code> e fissa in alto il nuovo messaggio.</p></details>
+      <details class="domanda"><summary>Una persona va via</summary><p>Toglila dal canale e cancella il suo ID nella tabella Telegram. Da Personale sparisce da sola il 1 gennaio, così l'anno resta completo.</p></details>
+      <details class="domanda"><summary>Un turno ha un codice che il calendario non può cambiare</summary><p>Il calendario cambia solo celle vuote o con il codice ferie. Salti e altri codici si cambiano nel foglio Servizio.</p></details>
+    </section>
+
+    <section class="capitolo" id="foglio">
+      <h2><span class="n">7</span>Il foglio Google</h2>
+      <p class="quando">Le cose da admin che stanno nel file.</p>
+      <div class="comandi">
+        <div><code>Home</code><span><b>Listone di un altro giorno</b>Scrivi la data in "Data listone" e spunta "Invia listone su Telegram". Poi svuota la data.</span></div>
+        <div><code>Log</code><span><b>Cosa è successo</b>Una riga per ogni ferie, listone, invio, controllo, avviso o errore. Filtra la colonna Tipo.</span></div>
+        <div><code>Menu</code><span><b>Il menu con il nome del turno</b>Vai al mese, invia il listone, aggiorna Google Calendar, controllo completo.</span></div>
+        <div><code>Impostazioni</code><span><b>Indirizzi e regole</b>Email del CT e del CD, regole di apertura delle ferie, tabella Telegram con la colonna Admin.</span></div>
+      </div>
+    </section>
+
+    <section class="capitolo" id="aggiorna">
+      <h2><span class="n">8</span>Aggiornare il codice</h2>
+      <p class="quando">Solo quando arriva una nuova versione degli script.</p>
+      <ol class="mosse">
+        <li>In Apps Script incolla i file cambiati.</li>
+        <li><b>Esegui il deployment → Gestisci deployment → Modifica → Versione: Nuova versione</b>. Senza questo passo il bot usa ancora il codice di prima.</li>
+        <li>Esegui <code>aggiornaTurnoD</code> e guarda il Log, tipo Controllo: tutte le righe OK.</li>
+      </ol>
+    </section>
+
+    <section class="capitolo" id="problemi">
+      <h2><span class="n">?</span>Se qualcosa non va</h2>
+      <details class="domanda"><summary>Il bot non risponde</summary><p>Dopo l'ultima modifica hai pubblicato una Nuova versione? Poi esegui <code>provaBot</code> in Apps Script e guarda il Log, tipo Bot.</p></details>
+      <details class="domanda"><summary>Il listone non è partito</summary><p>Lo script riprova da solo e ti avvisa. Per mandarlo subito: <code>/listone</code> o <code>/invia</code>.</p></details>
+      <details class="domanda"><summary>Un'email al CT o al CD è da rimandare</summary><p><code>/invia</code>, scegli cosa e il mese, poi Rinvia se serve.</p></details>
+      <details class="domanda"><summary>Qualcuno non trova il suo nome per registrarsi</summary><p>Deve essere in Personale e nella tabella Telegram di Impostazioni, senza un ID già scritto.</p></details>
+      <details class="domanda"><summary>I giorni D e N sono sbagliati</summary><p>Correggi Sfasamento ciclo e Data di riferimento in Impostazioni.</p></details>
+      <details class="domanda"><summary>La pagina ferie è lenta</summary><p><code>/controllo</code> dice se lo strato veloce è attivo e, se non lo è, cosa manca.</p></details>
+      <p class="nota">Documentazione completa nel README del repository. Per installare in un altro turno o sede c'è la <a href="/installa/">pagina di installazione</a>. Per la squadra c'è la <a href="/guida/">guida per la squadra</a>.</p>
+    </section>
+
+    <p class="piede">Gestione turnazione VF · guida per gli admin</p>
+  </main>
+</div>
+<script src="/guida/guida.js"></script>
+</body>
+</html>

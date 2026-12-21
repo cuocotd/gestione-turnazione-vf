@@ -233,3 +233,20 @@ details.domanda summary::after { content: ""; width: 7px; height: 7px; flex: non
 details.domanda[open] summary::after { transform: rotate(-135deg); }
 details.domanda p { margin: 0; padding: 0 0 14px; color: var(--hint); font-size: 14px; }
 @media print { .testata, .indice { display: none; } .pagina { display: block; } .passo.chiuso .corpo { display: block; } }
+
+/* ---------- guida per gli admin ---------- */
+.comandi { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.comandi > div { display: grid; grid-template-columns: 130px 1fr; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--line); align-items: start; }
+.comandi > div:first-child { border-top: 0; }
+.comandi > div > code { justify-self: start; margin-top: 1px; }
+.comandi span { color: var(--hint); font-size: 14px; }
+.comandi span b { display: block; color: var(--text); font-weight: 600; }
+@media (max-width: 520px) { .comandi > div { grid-template-columns: 1fr; gap: 6px; } }
+.schede { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+@media (max-width: 520px) { .schede { grid-template-columns: 1fr; } }
+.schede div { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--ombra); }
+.schede b { display: block; font-size: 13px; }
+.schede small { color: var(--hint); font-size: 12px; line-height: 1.4; display: block; }
+.fumetto .tasti { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fumetto small { color: var(--hint); }
+.mosse li b.bottone + b.bottone { margin-left: 2px; }

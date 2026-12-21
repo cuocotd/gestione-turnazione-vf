@@ -56,15 +56,17 @@
         <ol class="mosse">
           <li>Nel canale tocca <b class="bottone">Registrati al bot</b>.</li>
           <li>Si apre la chat del bot: tocca <b class="bottone">Avvia</b>.</li>
-          <li>Tocca <b>il tuo nome</b> nell'elenco.</li>
-          <li>Il bot risponde <b class="verde">Registrato</b>. Non devi fare altro.</li>
+          <li>Scrivi il tuo <b>cognome</b> e tocca il tuo nome.</li>
+          <li>Un admin del turno conferma che sei tu. Il bot risponde <b class="verde">Registrato</b>. Non devi fare altro.</li>
         </ol>
         <div class="telefono" aria-hidden="true"><div class="schermo">
           <div class="barra-chat"><span class="av">BOT</span><div>Bot del turno<small>bot</small></div></div>
           <div class="messaggi">
             <div class="fumetto mio">/start</div>
-            <div class="fumetto">Registrazione: tocca il tuo nome. Si fa una volta sola.
-              <span class="tasto">Bianchi Luca</span><span class="tasto evidenza">Rossi Mario</span><span class="tasto">Verdi Paolo</span></div>
+            <div class="fumetto">Registrazione: scrivi qui il tuo cognome. Si fa una volta sola.</div>
+            <div class="fumetto mio">Rossi</div>
+            <div class="fumetto">Tocca il tuo nome:<span class="tasto evidenza">Rossi Mario</span></div>
+            <div class="fumetto">Richiesta inviata: un admin deve confermare. Ti scrivo qui appena fatto.</div>
           </div>
           <div class="scrivi"><span class="menu">Ferie</span> Messaggio</div>
         </div></div>
@@ -120,7 +122,8 @@
     <section class="capitolo" id="problemi">
       <h2><span class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></span>Se qualcosa non va</h2>
       <details class="domanda"><summary>Il bot mi dice di iscrivermi al canale</summary><p>Il bot risponde solo a chi è nel canale del turno. Entra nel canale (passo 1) e riprova.</p></details>
-      <details class="domanda"><summary>Non trovo il mio nome nell'elenco</summary><p>Il tuo nome non è ancora nel foglio del turno, oppure è già collegato a un altro Telegram. Avvisa il capo turno.</p></details>
+      <details class="domanda"><summary>Aspetto la conferma da tanto</summary><p>Un admin deve confermare che sei tu. Se dopo un giorno non è arrivata, avvisa il capo turno.</p></details>
+      <details class="domanda"><summary>Il bot non trova il mio cognome</summary><p>Il tuo nome non è ancora nel foglio del turno, oppure è già collegato a un altro Telegram. Avvisa il capo turno.</p></details>
       <details class="domanda"><summary>Il calendario dice "Compilazione chiusa"</summary><p>Le ferie si scelgono solo nei giorni indicati. Il calendario ti dice quando si riapre.</p></details>
       <details class="domanda"><summary>Un turno è grigio con il lucchetto</summary><p>In quel turno c'è già un altro codice (per esempio un salto). Si cambia solo nel foglio: chiedi al capo turno.</p></details>
       <details class="domanda"><summary>Vedo "Non ancora salvato · riprovo"</summary><p>Manca la rete o Google è lento. Le modifiche restano sul telefono e partono da sole. Non serve toccare di nuovo i turni.</p></details>
@@ -129,7 +132,7 @@
       <p class="nota">Il bot conosce solo il tuo nome e i tuoi turni. Il calendario lo apri solo tu, dal tuo Telegram.</p>
     </section>
 
-    <p class="piede">Gestione turnazione VF · guida per la squadra</p>
+    <p class="piede">Gestione turnazione VF · guida per la squadra · <a href="/admin/">guida per gli admin</a></p>
   </main>
 </div>
 <script src="guida.js"></script>

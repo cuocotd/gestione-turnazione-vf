@@ -264,6 +264,7 @@ function doPost(e) {
       const dato = String(u.callback_query.data || '');
       if (dato.indexOf('n|') === 0) tastoNome_(u.callback_query);
       else if (dato.indexOf('a|') === 0) tastoInvia_(u.callback_query);
+      else if (dato.indexOf('r|') === 0) tastoRichiesta_(u.callback_query);
       else tastoFerie_(u.callback_query);
     }
     else {
@@ -305,7 +306,7 @@ function messaggioPrivato_(m) {
   registraId_(m.from);
   if (comandoAdmin_(m)) return;
   const nome = nomeDaTelegram_(m.from.id);
-  if (!nome) { scegliNome_(m.chat.id); return; }
+  if (!nome) { scegliNome_(m.chat.id, m.text); return; }
   menuPersonale_(m.chat.id, m.from.id);
   if (/^\/start\s+reg\b/i.test(String(m.text || ''))) {
     tg_('sendMessage', { chat_id: m.chat.id, text: '✅ Sei gia registrato come ' + nome + '. Non serve fare altro: ' +
@@ -317,8 +318,15 @@ function messaggioPrivato_(m) {
 }
 
 
-/** Prima volta: bottoni con i nomi non ancora collegati a un ID. */
-function scegliNome_(chat) {
+/**
+ * REGISTRAZIONE
+ * Il canale puo essere pubblico, quindi l'elenco dei nomi non si mostra a chiunque:
+ * la persona scrive il proprio cognome, tocca il suo nome tra quelli che corrispondono,
+ * e un admin approva (Approva / Rifiuta in chat privata). Solo dopo l'ID finisce nella tabella.
+ * Senza admin nella tabella (prima installazione) il collegamento e diretto, come prima.
+ */
+function scegliNome_(chat, testo) {
+  const t = String(testo || '').trim();
   const righe = idRighe_();
   const collegati = {};
   righe.forEach(x => { if (x.nome && x.id) collegati[x.nome] = true; });
@@ -327,11 +335,29 @@ function scegliNome_(chat) {
     tg_('sendMessage', { chat_id: chat, text: 'Non trovo nomi da collegare. Chiedi al capo turno di controllare la tabella Telegram in Impostazioni.' });
     return;
   }
-  tg_('sendMessage', { chat_id: chat, text: 'Registrazione: tocca il tuo nome. Si fa una volta sola.',
-    reply_markup: { inline_keyboard: liberi.map(x => [{ text: x.nome, callback_data: 'n|' + x.i }]) } });
+  const cerca = t.charAt(0) === '/' ? '' : t.toLowerCase().replace(/\s+/g, ' ');
+  if (cerca.length < 3) {
+    tg_('sendMessage', { chat_id: chat, text: 'Registrazione: scrivi qui il tuo cognome (come nel foglio dei turni). Si fa una volta sola.' });
+    return;
+  }
+  const trovati = liberi.filter(x => x.nome.toLowerCase().indexOf(cerca) >= 0).slice(0, 8);
+  if (!trovati.length) {
+    tg_('sendMessage', { chat_id: chat, text: 'Non trovo "' + t.slice(0, 40) + '" tra i nomi da collegare. Controlla e riscrivi il cognome, oppure chiedi al capo turno.' });
+    return;
+  }
+  tg_('sendMessage', { chat_id: chat, text: 'Tocca il tuo nome:',
+    reply_markup: { inline_keyboard: trovati.map(x => [{ text: x.nome, callback_data: 'n|' + x.i }]) } });
 }
 
-/** Tocco sul proprio nome: collega l'ID Telegram a quella riga, se e ancora libera. */
+/** Richieste di registrazione in attesa: { "<riga>": { id, nick, ts } }. */
+function richieste_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RICHIESTE_REG') || '{}'); } catch (e) { return {}; } }
+function salvaRichieste_(r) {
+  const ora = Date.now();
+  Object.keys(r).forEach(k => { if (ora - r[k].ts > 7 * 86400000) delete r[k]; });   // dopo 7 giorni scadono
+  PropertiesService.getScriptProperties().setProperty('RICHIESTE_REG', JSON.stringify(r));
+}
+
+/** Tocco sul proprio nome: chiede l'approvazione agli admin (o collega subito se non ci sono admin). */
 function tastoNome_(q) {
   const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
   if (!q.message || q.message.chat.type !== 'private') return risposta();
@@ -343,19 +369,63 @@ function tastoNome_(q) {
   const r = righe[i];
   if (!r) return risposta('Nome non valido.');
   if (!r.nome || r.id || righe.some(x => x.nome === r.nome && x.id)) {
-    tg_('editMessageText', { chat_id: chat, message_id: q.message.message_id, text: 'Questo nome e gia collegato. Riprova.' });
-    scegliNome_(chat);
+    tg_('editMessageText', { chat_id: chat, message_id: q.message.message_id, text: 'Questo nome e gia collegato. Se sei tu, avvisa il capo turno.' });
     return risposta();
   }
-  idScrivi_(i, 1, [String(q.from.id), nickTelegram_(q.from)]);
-  // svuota la riga senza nome creata quando era entrato nel canale
-  righe.forEach(x => { if (x.i !== i && !x.nome && x.id === String(q.from.id)) idSvuota_(x.i); });
-  registra_(r.nome, '', '', 'Collegato a Telegram: ' + nickTelegram_(q.from) + ' (' + q.from.id + ')');
-  menuPersonale_(chat, q.from.id);
+  const admin = admin_();
+  const cache = CacheService.getScriptCache(), kr = 'reg' + q.from.id;
+  if (admin.length && cache.get(kr)) return risposta('Richiesta gia inviata: aspetta la risposta di un admin.');
+  if (!admin.length) { collegaNome_(i, r.nome, q.from, chat, q.message.message_id); return risposta('Registrato come ' + r.nome); }
+  const rich = richieste_();
+  rich[String(i)] = { id: String(q.from.id), nick: nickTelegram_(q.from), ts: Date.now() };
+  salvaRichieste_(rich);
+  cache.put(kr, '1', 600);   // al massimo una richiesta ogni 10 minuti per persona
   tg_('editMessageText', { chat_id: chat, message_id: q.message.message_id,
-    text: '✅ Registrato come ' + r.nome + '. Quando si apre la compilazione delle ferie trovi il bottone nel canale (oppure scrivi /ferie).' });
-  mostraFerie_(chat, r.nome, null, q.from.id);   // il riepilogo con il bottone del calendario
-  risposta('Registrato come ' + r.nome);
+    text: 'Richiesta inviata: un admin deve confermare che sei ' + r.nome + '. Ti scrivo qui appena fatto.' });
+  admin.forEach(a => tg_('sendMessage', { chat_id: a, parse_mode: 'HTML',
+    text: '<b>Richiesta di registrazione</b>\nNome nel foglio: <b>' + esc_(r.nome) + '</b>\nTelegram: ' + esc_(nickTelegram_(q.from)) + ' (ID ' + q.from.id + ')',
+    reply_markup: { inline_keyboard: [[{ text: 'Approva', callback_data: 'r|s|' + i + '|' + q.from.id }, { text: 'Rifiuta', callback_data: 'r|n|' + i + '|' + q.from.id }]] } }));
+  log_('Bot', 'INFO', r.nome, '', '', 'Richiesta di registrazione da ' + nickTelegram_(q.from) + ' (' + q.from.id + ')');
+  risposta('Richiesta inviata');
+}
+
+/** Collega l'ID Telegram alla riga i e manda alla persona il riepilogo. */
+function collegaNome_(i, nome, utente, chat, idMessaggio) {
+  const righe = idRighe_();
+  idScrivi_(i, 1, [String(utente.id), nickTelegram_(utente)]);
+  // svuota la riga senza nome creata quando era entrato nel canale
+  righe.forEach(x => { if (x.i !== i && !x.nome && x.id === String(utente.id)) idSvuota_(x.i); });
+  registra_(nome, '', '', 'Collegato a Telegram: ' + nickTelegram_(utente) + ' (' + utente.id + ')');
+  menuPersonale_(chat, utente.id);
+  const testo = '✅ Registrato come ' + nome + '. Quando si apre la compilazione delle ferie trovi il bottone nel canale (oppure scrivi /ferie).';
+  if (idMessaggio) tg_('editMessageText', { chat_id: chat, message_id: idMessaggio, text: testo });
+  else tg_('sendMessage', { chat_id: chat, text: testo });
+  mostraFerie_(chat, nome, null, utente.id);   // il riepilogo con il bottone del calendario
+}
+
+/** Approva / Rifiuta di un admin: "r|s|<riga>|<id>" o "r|n|<riga>|<id>". */
+function tastoRichiesta_(q) {
+  const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
+  if (!q.message || q.message.chat.type !== 'private') return risposta();
+  if (!eAdmin_(q.from.id)) return risposta('Riservato agli admin.');
+  const p = String(q.data).split('|'), si = p[1] === 's', i = Number(p[2]), id = p[3];
+  const chiude = t => tg_('editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, parse_mode: 'HTML', text: t });
+  const rich = richieste_(), r = rich[String(i)];
+  const righe = idRighe_(), riga = righe[i];
+  if (!r || r.id !== id || !riga) { chiude('Richiesta non piu valida (gia gestita o scaduta).'); return risposta(); }
+  delete rich[String(i)];
+  salvaRichieste_(rich);
+  const chi = esc_(q.from.first_name || 'un admin');
+  if (!si) {
+    tg_('sendMessage', { chat_id: id, text: 'La registrazione come ' + riga.nome + ' non e stata confermata. Se e un errore, parla con il capo turno.' });
+    chiude('<b>Rifiutata</b> da ' + chi + ': ' + esc_(riga.nome) + ' · ' + esc_(r.nick));
+    log_('Bot', 'INFO', riga.nome, '', '', 'Registrazione rifiutata per ' + r.nick + ' (' + id + ')');
+    return risposta('Rifiutata');
+  }
+  if (riga.id || righe.some(x => x.nome === riga.nome && x.id)) { chiude('Il nome ' + esc_(riga.nome) + ' e gia collegato a un altro Telegram.'); return risposta(); }
+  collegaNome_(i, riga.nome, { id: Number(id), first_name: r.nick }, id, null);
+  chiude('<b>Approvata</b> da ' + chi + ': ' + esc_(riga.nome) + ' · ' + esc_(r.nick));
+  return risposta('Approvata');
 }
 
 /* ---------- ID Telegram nel foglio ---------- */
@@ -441,7 +511,7 @@ function pubblicaRegistrazione() {
   tg_('sendMessage', { chat_id: chatGruppo_(), parse_mode: 'HTML',
     text: '<b>Registrazione al bot del ' + nomeTurno_() + '</b>\n' +
       'Serve <b>una volta sola</b> per poter poi compilare le ferie da Telegram.\n' +
-      'Tocca il bottone, poi <b>Avvia</b> nella chat del bot e scegli il tuo nome.',
+      'Tocca il bottone, poi <b>Avvia</b> nella chat del bot e scrivi il tuo cognome. Un admin conferma e sei dentro.',
     reply_markup: { inline_keyboard: [[{ text: '📝 Registrati al bot', url: 'https://t.me/' + me.result.username + '?start=reg' }]] } });
 }
 
@@ -703,7 +773,7 @@ function utenteMiniApp_(acc) {
   if (!nome) {
     if (!membroCanale_(id)) throw new Error(nonMembro_());
     nome = nomeDaTelegram_(id);
-    if (!nome) throw new Error('Prima collegati: scrivi /start al bot e tocca il tuo nome. Poi riapri il calendario.');
+    if (!nome) throw new Error('Prima registrati: scrivi /start al bot e poi il tuo cognome. Quando un admin conferma, riapri il calendario.');
     cache.put(kn, nome, 600);
   }
   return nome;
