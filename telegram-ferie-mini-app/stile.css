@@ -67,3 +67,5 @@
   .leg-attesa::before { background: transparent !important; outline: 2px dashed var(--btn); outline-offset: -2px; }
   .errore .aggiorna { margin-top: 14px; }
   @media (prefers-reduced-motion: reduce) { .barra::before, .sk::after, .pillola.lavoro .icona { animation: none; } }
+  .pillola .veloce { margin-left: auto; font-size: 12px; color: var(--hint); }
+  .chiudi { width: 100%; max-width: 360px; padding: 13px 18px; font-size: 16px; font-weight: 600; border-radius: 12px; }

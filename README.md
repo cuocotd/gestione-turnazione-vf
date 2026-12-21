@@ -202,7 +202,8 @@ Prova: nella [pagina di installazione](https://telegram-ferie-mini-app.pages.dev
 - Sotto il titolo una riga dice sempre cosa succede: "Salvo…", "Salvato ✓ · lo scrivo nel foglio…", "Tutto salvato nel foglio ✓". Mentre la pagina lavora c'è una barra blu in alto.
 - I turni non ancora salvati hanno il bordo tratteggiato. Se la rete o Google non rispondono, le modifiche **restano sul telefono** e la pagina riprova da sola (anche dopo averla chiusa e riaperta). "Riprova ora" la fa ripartire subito.
 - I turni con altri codici (salto, rinforzi…) sono grigi con il lucchetto: si cambiano solo nel foglio.
-- **Aggiorna dal foglio** rilegge le modifiche fatte a mano nel foglio.
+- In fondo c'è **Salva e chiudi**: aspetta che le modifiche siano salvate e chiude il calendario. Se è tutto salvato dice **Fatto ✓ Chiudi**.
+- Le modifiche fatte a mano nel foglio arrivano da sole: la pagina rilegge il foglio ogni volta che si apre o si torna su Telegram.
 
 ### 5.1 Strato veloce (facoltativo)
 

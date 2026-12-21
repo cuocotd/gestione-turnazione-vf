@@ -46,7 +46,9 @@
   var dallaCache = false;
   var aggiorno = 0;        // letture in corso
   var riprova = { n: 0, quando: 0, timer: null };
-  var controlli = 0;       // quante volte si e guardato se il foglio ha gia i tocchi
+  var veloce = false;     // l'ultima risposta e arrivata dallo strato veloce di Cloudflare
+  var controlli = 0;
+  var chiudendo = false;   // premuto "Salva e chiudi": si chiude appena e tutto salvato       // quante volte si e guardato se il foglio ha gia i tocchi
 
   function $(tag, cls, testo) {
     var e = document.createElement(tag);
@@ -184,8 +186,50 @@
     p.appendChild($('span', 'icona'));
     p.appendChild($('span', '', testo));
     if (bottone) { var b = $('button', 'mini', bottone); b.id = 'riprova-ora'; p.appendChild(b); }
+    bottoneChiudi();
+    if (veloce) { var v = $('span', 'veloce', '⚡ veloce'); v.title = 'Risposte dallo strato veloce di Cloudflare'; p.appendChild(v); }
   }
   setInterval(function () { if (riprova.quando) pillola(); }, 1000);
+
+  /** Il bottone in fondo: "Salva e chiudi". Con modifiche in viaggio aspetta che siano salvate, poi chiude. */
+  function bottoneChiudi() {
+    var b = document.getElementById('chiudi');
+    if (!b) return;
+    var n = quantiInAttesa();
+    if (chiudendo && n) { b.textContent = 'Salvo, poi chiudo…'; b.disabled = true; }
+    else if (riprova.quando && n) { b.textContent = 'Chiudi: salvo alla prossima apertura'; b.disabled = false; }
+    else { b.textContent = n ? 'Salva e chiudi' : 'Fatto ✓ Chiudi'; b.disabled = false; }
+  }
+  function chiudi() {
+    if (TG && TG.HapticFeedback) try { TG.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+    var b = document.getElementById('chiudi');
+    if (b) { b.textContent = 'Salvato ✓'; b.disabled = true; }
+    setTimeout(function () {
+      if (TG && TG.close) try { TG.close(); return; } catch (e) {}
+      try { window.close(); } catch (e) {}
+      avviso('Tutto salvato: puoi chiudere la pagina.');
+    }, 450);
+  }
+  function salvaEChiudi() {
+    var n = quantiInAttesa();
+    if (!n) { chiudi(); return; }
+    if (riprova.quando) {
+      // il foglio non risponde: le modifiche restano su questo telefono e partono alla prossima apertura
+      avviso('Le modifiche restano su questo telefono: le salvo appena riapri il calendario.', true);
+      setTimeout(function () { if (TG && TG.close) try { TG.close(); } catch (e) {} }, 1800);
+      return;
+    }
+    chiudendo = true;
+    clearTimeout(timer);
+    if (!inViaggio) spedisci();
+    bottoneChiudi();
+  }
+  /** Chiamata quando un salvataggio finisce: se si aspettava per chiudere, si chiude (o ci si ferma se e fallito). */
+  function dopoSalvataggio() {
+    if (!chiudendo) return;
+    if (!quantiInAttesa()) { chiudendo = false; chiudi(); }
+    else if (riprova.quando) { chiudendo = false; bottoneChiudi(); avviso('Non salvato: riprovo da solo. Puoi aspettare o chiudere, le modifiche restano sul telefono.', true); }
+  }
 
   function disegna() {
     var s = S;
@@ -234,9 +278,8 @@
     leg.appendChild($('span', 'leg-attesa', 'Non ancora salvato'));
     app.appendChild(leg);
 
-    var b = $('button', 'aggiorna', aggiorno ? 'Aggiorno…' : 'Aggiorna dal foglio');
-    b.id = 'aggiorna';
-    b.disabled = !!aggiorno;
+    var b = $('button', 'aggiorna chiudi');
+    b.id = 'chiudi';
     app.appendChild(b);
     pillola();
   }
@@ -289,6 +332,7 @@
   function applica(r) {
     if (r._seq < ultimoSeq) return false;
     ultimoSeq = r._seq;
+    if (r._veloce) veloce = true;
     if (r.avviso) avviso(r.avviso, true);
     if (r.errore && S && !S.errore && !dallaCache) { avviso(r.errore, true); return false; }
     S = r;
@@ -373,6 +417,7 @@
       .then(function () {
         if (chiavi(voglio).length && !riprova.quando) { spedisci(); return; }
         disegna();
+        dopoSalvataggio();
         if (!quantiInAttesa() && TG && TG.disableClosingConfirmation) try { TG.disableClosingConfirmation(); } catch (e) {}
       });
   }
@@ -397,18 +442,24 @@
   document.addEventListener('click', function (ev) {
     var el = ev.target;
     if (!el.closest) return;
+    if (el.closest('#chiudi')) { salvaEChiudi(); return; }
     if (el.closest('#riprova-ora')) { riprova.n = 0; spedisci(); return; }
     if (el.closest('#ricarica')) { S = null; carica({ attendi: true }); return; }
-    if (el.closest('#aggiorna')) {
-      if (quantiInAttesa()) { avviso('Aspetta che finisca il salvataggio.'); return; }
-      carica({ fresco: true });
-      return;
-    }
     var c = el.closest('.turno');
     if (c) tocca(c.getAttribute('data-g'));
   });
   window.addEventListener('online', function () { if (quantiInAttesa() && !inViaggio) { riprova.n = 0; spedisci(); } });
   window.addEventListener('offline', pillola);
+  // tornando sulla pagina (Telegram riaperto, app in primo piano) si rilegge il foglio da solo:
+  // cosi le modifiche fatte a mano nel foglio arrivano senza bottoni
+  var nascostaDa = 0;
+  function ritorno() {
+    if (document.hidden) { nascostaDa = Date.now(); return; }
+    if (nascostaDa && Date.now() - nascostaDa > 20000 && !quantiInAttesa() && !aggiorno && S && !S.errore) carica({ attendi: true });
+    nascostaDa = 0;
+  }
+  document.addEventListener('visibilitychange', ritorno);
+  if (TG && TG.onEvent) try { TG.onEvent('activated', function () { nascostaDa = nascostaDa || 1; ritorno(); }); TG.onEvent('deactivated', function () { nascostaDa = Date.now(); }); } catch (e) {}
 
   tema();
   var DAL_BOT = 'Apri il calendario dal bot: scrivi /ferie al bot e tocca "📅 Apri il calendario".';

@@ -84,6 +84,7 @@ async function stato(ctx, db, api, chiave, corpo, attendi) {
     if (s && !s.errore && Array.isArray(s.turni) && !(await contaCoda(db, chiave))) await salva(db, chiave, api, s);
     if (s && s.errore && /non valido|collegati|canale/i.test(s.errore)) await db.prepare('DELETE FROM stato WHERE k = ?').bind(chiave).run();
     s.inSospeso = await contaCoda(db, chiave);
+    s._veloce = true; s.fresco = true;   // appena letto dal foglio
     return json(s);
   } catch (e) {
     if (riga) { const s = veloceDa(riga, inCoda); s.avviso = 'Il foglio non risponde: vedi l\'ultimo stato salvato.'; return json(s); }
