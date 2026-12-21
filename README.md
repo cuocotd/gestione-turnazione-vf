@@ -30,12 +30,29 @@ Questa pagina è tutta la documentazione: leggila dall'inizio se è la prima vol
 
 ## 2. Come funziona
 
-```
- Canale e bot Telegram  <──── webhook ────>  Apps Script (dentro il file Google)  <──>  Fogli
-          │                                          ▲
-          │ bottone "📅 Apri il calendario"           │ legge e scrive le ferie
-          ▼                                          │
- Pagina ferie statica (Cloudflare Pages) ────────────┘
+```mermaid
+flowchart LR
+    subgraph TG["📱 Telegram"]
+        CAN["Canale della squadra"]
+        BOT["Bot del turno"]
+    end
+    subgraph GOOGLE["🟩 Google, account della squadra"]
+        AS["Apps Script<br/>Codice · Anni · Ferie"]
+        FO[("File del turno<br/>Servizio, Listone, Ferie…")]
+        AR[("Archivio dell'anno")]
+    end
+    subgraph CF["☁️ Cloudflare Pages"]
+        PAG["Pagina ferie<br/>(statica, senza dati)"]
+        API["Strato veloce /api<br/>(facoltativo)"]
+    end
+    AS -- "listone, avvisi, promemoria" --> CAN
+    BOT <-- "webhook: comandi e bottoni" --> AS
+    BOT -- "📅 Apri il calendario" --> PAG
+    PAG -- "legge e scrive le ferie" --> API
+    API -- "in sottofondo" --> AS
+    PAG -. "se /api non c'è" .-> AS
+    AS <--> FO
+    AS -- "mesi chiusi" --> AR
 ```
 
 - **File Google.** I dati e le formule. Ogni turno ha il suo file.
@@ -45,12 +62,27 @@ Questa pagina è tutta la documentazione: leggila dall'inizio se è la prima vol
   - `Ferie.gs`: bot, registrazione, calendario ferie.
 
   Gira con l'account Google della squadra, a orari fissi:
-  - 08:05 e 20:05: fine turno e listone;
-  - 07:55: lavori del giorno;
-  - ogni ora: recuperi, promemoria, controllo della mattina.
+
+  | Quando | Cosa fa |
+  |---|---|
+  | 07:55 | Lavori del giorno nel canale |
+  | 08:05 e 20:05 | Fine turno e listone del turno dopo |
+  | Ogni ora | Recuperi se qualcosa non è partito, promemoria ferie, controllo della mattina |
+  | Ogni mese | Nuovo mese in fondo, mese più vecchio in archivio |
+  | 1° gennaio | Pulizia di Personale e nuovo archivio dell'anno |
+- **Il file va avanti da solo.** Ogni mese lo script aggiunge un mese in fondo e sposta il più vecchio nell'archivio dell'anno (schema sotto).
 - **Bot Telegram.** Ogni turno ha il suo bot e il suo canale.
 - **Pagina ferie.** Una pagina sola, uguale per tutti, senza dati. Il bot di ogni turno la apre con l'indirizzo del proprio foglio dentro il link, quindi lo stesso sito serve tanti turni e sedi diversi.
 - **Strato veloce (facoltativo).** Sullo stesso sito Cloudflare, un piccolo programma (`functions/api.js`) risponde alla pagina in circa 0,1 s e passa le modifiche al foglio in sottofondo (sezione 5.1).
+
+**Il file che va avanti da solo:**
+
+```mermaid
+flowchart LR
+    M0["Ultimo mese chiuso"] --> M1["Mese corrente"] --> M2["+1"] --> M3["+2"] --> M4["+3"] --> M5["+4"] --> M6["+5"]
+    M0 -. "a fine mese" .-> A[("Archivio dell'anno")]
+    M6 -. "a fine mese" .-> N["nuovo mese in fondo"]
+```
 
 ## 3. Cosa serve
 
@@ -62,6 +94,18 @@ Esiste anche una **pagina di installazione** con le stesse caselle da spuntare e
 <https://telegram-ferie-mini-app.pages.dev/installa/>
 
 ## 4. Installazione, passo per passo
+
+```mermaid
+flowchart TD
+    A["4.1 Copia il modello vuoto<br/>e compila Impostazioni e Personale"] --> B["4.2 Crea bot e canale Telegram<br/>copia token e ID canale"]
+    B --> C["4.3 Incolla lo script, Proprietà script,<br/>deployment App web"]
+    C --> D["Scrivi URL app web e URL Mini App<br/>in Impostazioni"]
+    D --> E["Esegui aggiornaTurnoD"]
+    E --> F{"Log, Tipo = Controllo:<br/>tutto OK?"}
+    F -- "no" --> G["Correggi quello che dice la riga<br/>(capitolo 10)"] --> E
+    F -- "sì" --> H["4.4 /start al bot, Admin,<br/>pubblicaRegistrazione"]
+    H --> I(["✅ La squadra si collega"])
+```
 
 ### 4.1 Il file Google
 
@@ -142,6 +186,15 @@ https://telegram-ferie-mini-app.pages.dev/turno-a-sede-centrale/
 
 Il percorso è libero: minuscole, numeri e trattini. La pagina di installazione lo prepara da lettera del turno e sede. Scrivilo in **Impostazioni → URL Mini App**, poi riesegui `aggiornaTurnoD`: il bot rifà il bottone "Ferie" di tutti con l'indirizzo nuovo.
 
+**Quale mese si compila.** Con le impostazioni di solito (Mesi avanti 2, dal giorno 1 al 5):
+
+```mermaid
+flowchart LR
+    G1["1-5 gennaio"] -- "si compila" --> M3["marzo"]
+    F1["1-5 febbraio"] -- "si compila" --> M4["aprile"]
+    X["dal 6 del mese"] -- "compilazione chiusa,<br/>il bot ricorda la prossima apertura" --> Y["🔒"]
+```
+
 Prova: nella [pagina di installazione](https://telegram-ferie-mini-app.pages.dev/installa/) premi **Prova il collegamento**. Poi scrivi `/ferie` al bot e apri il calendario.
 
 **Come si usa:**
@@ -154,6 +207,26 @@ Prova: nella [pagina di installazione](https://telegram-ferie-mini-app.pages.dev
 ### 5.1 Strato veloce (facoltativo)
 
 Ogni chiamata a Google Apps Script impiega da 1,5 a 5 secondi, e non si può accorciare. Con lo strato veloce la pagina parla con Cloudflare, che risponde in circa 0,1 secondi. Il foglio viene aggiornato subito dopo, in sottofondo.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Persona
+    participant PAG as Pagina ferie
+    participant API as Cloudflare /api + D1
+    participant AS as Apps Script
+    participant F as Foglio
+    P->>PAG: tocca un turno
+    PAG-->>P: L subito sullo schermo, "Salvo…"
+    PAG->>API: imposta (tocchi raggruppati)
+    API-->>PAG: ok in ~0,1 s, "Salvato ✓ · lo scrivo nel foglio…"
+    API->>AS: stessi tocchi, in sottofondo
+    AS->>F: scrive solo le celle che cambiano
+    AS-->>API: stato vero del mese
+    PAG->>API: dopo qualche secondo: com'è adesso?
+    API-->>PAG: "Tutto salvato nel foglio ✓"
+    Note over AS,P: se il foglio rifiuta un turno, la pagina si corregge<br/>e il bot scrive alla persona in chat
+```
 
 - **Il foglio resta l'unica verità.** Se rifiuta un turno (per esempio qualcuno ci ha appena scritto un salto), la pagina si corregge e il bot avvisa la persona in chat.
 - **Cosa tiene Cloudflare.** Una copia del mese di ogni persona: nome, turni, codici. Le copie si cancellano da sole dopo 45 giorni. Le leggi solo con il link personale firmato dal bot.
@@ -194,6 +267,14 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
 
 ## 7. Aggiornare il codice
 
+```mermaid
+flowchart LR
+    A["Nuovo codice su GitHub"] --> B["Pagina ferie e /api:<br/>Cloudflare le pubblica da solo"]
+    A --> C["Apps Script: incolla i file cambiati"]
+    C --> D["Nuova versione del deployment"]
+    D --> E["aggiornaTurnoD, poi guarda il Log"]
+```
+
 1. File Google → **Estensioni → Apps Script**. Per ogni file cambiato: seleziona tutto, cancella, incolla il nuovo (da GitHub: apri il file → **Copy raw file**).
 2. **Esegui il deployment → Gestisci deployment → ✏️ → Versione: Nuova versione → Esegui il deployment**. L'URL resta lo stesso.
 3. Esegui `aggiornaTurnoD` e guarda il Log.
@@ -210,14 +291,26 @@ Il bot e la pagina ferie usano **solo la versione pubblicata**: senza il passo 2
   - il link personale firmato dal bot, con una chiave che conosce solo lo script;
   - i dati firmati che Telegram passa alla pagina.
 
-  Poi verifica:
-  - che tu sia iscritto al canale;
-  - che il tuo Telegram sia collegato a un nome;
-  - che il mese sia aperto.
-
-  Ognuno tocca solo i propri turni, e solo celle vuote o con il codice ferie.
+  Poi verifica il resto, nell'ordine dello schema sotto. Ognuno tocca solo i propri turni, e solo celle vuote o con il codice ferie.
 - **Un link falso** che punta la pagina verso un altro script non serve a niente: le firme valgono solo per lo script e il bot giusti.
 - **Il modello vuoto** si condivide solo in lettura ("Visualizzatore"): così nessuno vede la cronologia delle versioni.
+
+**Cosa controlla lo script a ogni richiesta della pagina ferie:**
+
+```mermaid
+flowchart TD
+    A["Richiesta dalla pagina"] --> B{"Firma del link<br/>o dati Telegram validi?"}
+    B -- "no" --> X1["❌ Apri il calendario dal bot"]
+    B -- "sì" --> C{"Iscritto al canale?"}
+    C -- "no" --> X2["❌ Iscriviti al canale"]
+    C -- "sì" --> D{"Telegram collegato<br/>a un nome?"}
+    D -- "no" --> X3["❌ Scrivi /start al bot"]
+    D -- "sì" --> E{"Mese aperto?"}
+    E -- "no" --> X4["🔒 Compilazione chiusa"]
+    E -- "sì" --> F{"Cella vuota o<br/>con il codice ferie?"}
+    F -- "no" --> X5["🔒 Si cambia solo nel foglio"]
+    F -- "sì" --> OK(["✅ Scritto nel foglio, riga del proprio nome"])
+```
 
 ## 9. Avere una propria copia del sito (facoltativo)
 
