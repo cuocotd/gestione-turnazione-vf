@@ -207,7 +207,58 @@ function creaMese_(anno, mese) {
   SpreadsheetApp.flush();
   compilaSalti_(sh);
   nascondiRigheServizio_(sh);
+  // le colonne larghe vanno sui giorni di turno di QUESTO mese (la copia aveva quelle del mese modello)
+  applicaDimensioni_(sh, dimensioniServizio_());
   return sh;
+}
+
+/* ---------- dimensioni dei fogli Servizio ---------- */
+
+/** Il valore piu frequente di un elenco (o "riserva" se vuoto). */
+function piuFrequente_(v, riserva) {
+  const n = {};
+  v.forEach(x => { n[x] = (n[x] || 0) + 1; });
+  const k = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  return k ? Number(k) : riserva;
+}
+
+/**
+ * Le dimensioni scelte a mano nel mese corrente (o nel primo mese aperto): larghezza delle colonne
+ * di turno, delle colonne libere e altezza delle righe del personale. { turno, libero, riga }
+ */
+function dimensioniServizio_() {
+  const ora = new Date();
+  const ref = foglioDi_(ora) || (mesiAperti_()[0] || {}).sh;
+  const out = { turno: 74, libero: 28, riga: 24 };
+  if (!ref) return out;
+  const t = ref.getRange('D4:AH4').getDisplayValues()[0], wT = [], wL = [];
+  t.forEach((x, i) => (x === 'D' || x === 'N' ? wT : wL).push(ref.getColumnWidth(4 + i)));
+  const h = [];
+  for (let r = 8; r <= 25; r++) if (!ref.isRowHiddenByUser(r)) h.push(ref.getRowHeight(r));
+  out.turno = piuFrequente_(wT, 74); out.libero = piuFrequente_(wL, 28); out.riga = piuFrequente_(h, 24);
+  return out;
+}
+
+/** Colonne larghe sui giorni di turno di questo foglio, strette negli altri; righe del personale alte uguali. */
+function applicaDimensioni_(sh, dim) {
+  const t = sh.getRange('D4:AH4').getDisplayValues()[0];
+  let i = 0;
+  while (i < t.length) {   // a gruppi di colonne uguali: meno chiamate
+    const on = t[i] === 'D' || t[i] === 'N';
+    let j = i;
+    while (j < t.length && (t[j] === 'D' || t[j] === 'N') === on) j++;
+    sh.setColumnWidths(4 + i, j - i, on ? dim.turno : dim.libero);
+    sh.getRange(3, 4 + i, 4, j - i).setNumberFormat(on ? 'dd/mm' : 'd').setFontSize(on ? 10 : 8);
+    i = j;
+  }
+  sh.setRowHeights(8, 18, dim.riga);
+}
+
+/** Menu (e aggiornaTurnoD): stesse dimensioni del mese corrente in tutti i mesi aperti, colonne giuste per ogni mese. */
+function allineaFogliServizio() {
+  const dim = dimensioniServizio_();
+  mesiAperti_().filter(x => !bloccato_(x.sh)).forEach(x => applicaDimensioni_(x.sh, dim));
+  try { SpreadsheetApp.getActive().toast('Colonne ' + dim.turno + '/' + dim.libero + ' px, righe ' + dim.riga + ' px', 'Fogli Servizio allineati', 5); } catch (e) {}
 }
 
 /**
@@ -448,6 +499,14 @@ function admin_() {
   return ids.length ? ids : riserva ? [riserva] : [];
 }
 function eAdmin_(id) { return admin_().indexOf(String(id)) >= 0; }
+/** Come si chiama un admin nei resoconti: il nome nel foglio, se no quello di Telegram. */
+function nomeAdmin_(u) { return nomeDaTelegram_(u.id) || nickTelegram_(u) || 'Un admin'; }
+/** Resoconto agli altri admin (non a chi ha fatto la cosa): "<nome> ha ...". */
+function avvisaAltriAdmin_(u, testoHtml) {
+  admin_().filter(a => a !== String(u.id)).forEach(a => {
+    try { tg_('sendMessage', { chat_id: a, parse_mode: 'HTML', text: '<b>' + esc_(nomeAdmin_(u)) + '</b> ' + testoHtml }); } catch (err) {}
+  });
+}
 
 /**
  * Colonna "Admin" accanto alla tabella Telegram (Impostazioni), con le caselle da spuntare.
@@ -499,6 +558,7 @@ function comandoAdmin_(m) {
     try { esito = inviaListone() ? '✅ Listone inviato nel canale.' : '❌ Non inviato: ' + (SpreadsheetApp.getActive().getRangeByName('StatoListone').getDisplayValue() || 'listone vuoto'); }
     catch (err) { esito = '❌ Non inviato: ' + err; }
     telegram_(chat, esc_(esito), false);
+    avvisaAltriAdmin_(m.from, 'ha usato /listone: ' + esc_(esito.replace(/^\S+ /, '')));
   } else if (c === 'controllo') {
     const r = controlli_();
     scriviControllo_(r);
@@ -509,6 +569,7 @@ function comandoAdmin_(m) {
   } else {
     apriFeriePerProva();
     telegram_(chat, '🧪 Compilazione ferie aperta per 2 ore (per tutti). Scrivi /ferie per il calendario. Le L messe sono vere.', false);
+    avvisaAltriAdmin_(m.from, 'ha usato /prova: compilazione ferie aperta per 2 ore, per tutti.');
   }
   return true;
 }
@@ -663,6 +724,7 @@ function tastoInvia_(q) {
     esito = { ok: false, testo: '❌ <b>' + esc_(INVII[cosa]) + ': non inviato</b>\n' + esc_(String(err).slice(0, 400)) };
     log_('Invio', 'ERRORE', INVII[cosa], '', '', String(err));
   } finally { lockFoglio.releaseLock(); }
+  avvisaAltriAdmin_(q.from, 'ha usato /invia (' + esc_(INVII[cosa]) + (mesi.length ? ', ' + esc_(mesi.map(etichettaMeseTg_).join(' e ')) : '') + '):\n' + esito.testo);
   const n = nonceInvio_(), ancora = 'a|s|' + n + '|' + cosa + (p[4] ? '|' + p[4] : '');
   mostra({ text: esito.testo, parse_mode: 'HTML', reply_markup: { inline_keyboard: [
     [tasto_(esito.ok ? '🔁 Rinvia' : '🔁 Riprova', ancora), tasto_('📤 Altro invio', 'a|menu')],
@@ -885,6 +947,7 @@ function aggiornaTurnoD() {
   rinominaFogli_(ss);
   rinominaArchivi_();
   aggiornaMesi_(new Date(), false);
+  try { allineaFogliServizio(); } catch (err) { console.error('Dimensioni: ' + err); }
   p.setProperty('GIORNO_UNO', Utilities.formatDate(new Date(), TZ, 'yyyy-MM'));
   // il turno appena finito (se c'e) l'ha gia gestito la versione di prima: niente doppioni nel canale
   const fin = turnoFinito_(new Date());

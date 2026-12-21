@@ -219,6 +219,8 @@ b.verde { border-color: var(--ok-line); background: var(--ok-chiaro); color: var
 .legenda .l { background: var(--ferie); border-color: var(--ferie); color: #fff; } .legenda .x { background: var(--lock); color: var(--lock-text); }
 .legenda .x svg.i { width: 13px; height: 13px; }
 .legenda .a { border: 2px dashed var(--ring); }
+.legenda .p { background: var(--ferie); border-color: var(--ferie); }
+.legenda .p::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #facc15; }
 
 .orari { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .orari div { border: 1px solid var(--line); border-radius: 12px; padding: 14px; font-size: 14px; box-shadow: var(--ombra); }

@@ -43,6 +43,7 @@ function onOpen() {
     .addItem('Prova invio ferie su Telegram (immagine)', 'provaInvioFerie')
     .addItem('Prova messaggio lavori di oggi', 'lavoriMattino')
     .addItem('Formatta i fogli Servizio (colori e larghezze)', 'formattaServizio')
+    .addItem('Allinea larghezze e altezze dei fogli Servizio al mese corrente', 'allineaFogliServizio')
     .addItem('Prova invio buoni pasto del mese scorso (Telegram)', 'provaBuoniMensili')
     .addItem('Prova email buoni pasto al Capo distaccamento', 'provaEmailBuoni')
     .addSeparator()
@@ -638,7 +639,9 @@ function avvisiOrari() {
   if (!webhookAttivo_()) { try { leggiComandi_(); } catch (err) { console.error('Comandi: ' + err); } }
   try { fineTurno_(); } catch (err) { console.error('Fine turno: ' + err); }
   try { inviaPromemoria_(); } catch (err) { console.error('Note: ' + err); }
+  try { if (typeof cambioRegoleFerie_ === 'function') cambioRegoleFerie_(); } catch (err) { console.error('Regole ferie: ' + err); }
   try { if (typeof avvisoFerie_ === 'function') avvisoFerie_(); } catch (err) { console.error('Avviso ferie: ' + err); }
+  try { if (typeof promemoriaFerie_ === 'function') promemoriaFerie_(); } catch (err) { console.error('Promemoria ferie: ' + err); }
   try { giornoUno_(); } catch (err) { console.error('Giorno 1: ' + err); }
   try { controlloSalute_(); } catch (err) { console.error('Controllo: ' + err); }
   const ora = new Date();
@@ -1048,18 +1051,14 @@ const COLORI_CODICI = [
 function formattaServizio() {
   const ss = SpreadsheetApp.getActive();
   const TINTE = ['#fff8e1', '#eee8f7'];
+  const dim = dimensioniServizio_();
   mesiAperti_(ss).forEach(x => {
     const sh = x.sh;
-    const turni = sh.getRange('D4:AH4').getDisplayValues()[0];
     sh.setColumnWidths(1, 2, 48);
     sh.setColumnWidth(3, 190);
-    turni.forEach((t, i) => {
-      const c = 4 + i, turno = t === 'D' || t === 'N';
-      sh.setColumnWidth(c, turno ? 74 : 28);
-      sh.getRange(3, c, 4, 1).setNumberFormat(turno ? 'dd/mm' : 'd').setFontSize(turno ? 10 : 8);
-    });
     sh.setRowHeight(1, 30); sh.setRowHeight(3, 24); sh.setRowHeights(5, 2, 22);
-    sh.setRowHeight(7, 26); sh.setRowHeights(8, 34, 24);
+    sh.setRowHeight(7, 26); sh.setRowHeights(26, 16, 24);
+    applicaDimensioni_(sh, dim);   // colonne dei turni e righe del personale come nel mese corrente
     sh.getRange('D3:AH41').setHorizontalAlignment('center').setVerticalAlignment('middle');
     sh.getRange('A7:C41').setVerticalAlignment('middle');
     sh.getRange('A8:B40').setHorizontalAlignment('center');

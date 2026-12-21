@@ -106,6 +106,7 @@
         <div><b>08:05 · 20:05</b>Fine turno<br><small>Listone del turno dopo, note, ferie e rinforzi se sono cambiati</small></div>
         <div><b>Ogni ora</b>Recuperi<br><small>Rifà quello che non è partito, controllo della mattina</small></div>
         <div><b>Giorno 1</b>Cambio mese<br><small>Nuovo mese, archivio, buoni pasto al CD e quota mensa nel canale</small></div>
+        <div><b>Chiusura ferie</b>Promemoria<br><small>Giorno prima e ultimo giorno alle 7, poi "compilazione chiusa: contatta un admin"</small></div>
         <div><b>Prima del 16</b>Ferie al CT<br><small>Ultimo diurno prima del 16: email con il mese dopo</small></div>
         <div><b>1 gennaio</b>Pulizia<br><small>Personale ripulito da chi non c'è più, archivio dell'anno</small></div>
       </div>
@@ -115,7 +116,9 @@
       <h2><span class="n">6</span>La squadra</h2>
       <p class="quando">Persone che arrivano, cambiano o vanno via.</p>
       <details class="domanda"><summary>Arriva una persona nuova</summary><p>Aggiungila in <b>Personale</b> e nella tabella <b>Telegram</b> di Impostazioni, senza ID. Poi si registra dal messaggio fissato nel canale e tu approvi la richiesta.</p></details>
-      <details class="domanda"><summary>Mi arriva "Richiesta di registrazione"</summary><p>Qualcuno ha scritto il suo cognome al bot e ha scelto un nome. Tocca <b>Approva</b> solo se il nome su Telegram è davvero quella persona, altrimenti <b>Rifiuta</b>. Il canale è pubblico: senza la tua conferma nessuno può collegarsi a un nome. La richiesta arriva a tutti gli admin; basta che risponda uno.</p></details>
+      <details class="domanda"><summary>Mi arriva "Richiesta di registrazione"</summary><p>Qualcuno ha scritto il suo cognome al bot e ha scelto un nome. Tocca <b>Approva</b> solo se il nome su Telegram è davvero quella persona, altrimenti <b>Rifiuta</b>. Il canale è pubblico: senza la tua conferma nessuno può collegarsi a un nome. La richiesta arriva a tutti gli admin; basta che risponda uno: la richiesta si chiude per tutti, con scritto chi l'ha approvata o rifiutata.</p></details>
+      <details class="domanda"><summary>Mi arriva "<i>Nome</i> ha usato /invia"</summary><p>Quando un admin usa <code>/invia</code>, <code>/listone</code> o <code>/prova</code>, gli altri admin ricevono un resoconto con chi ha fatto cosa e com'è andata. Così nessuno rimanda la stessa cosa due volte.</p></details>
+      <details class="domanda"><summary>Cambiare i giorni della compilazione ferie</summary><p>In Impostazioni, Ferie su Telegram: Apertura, Chiusura e Mesi avanti. Per passare dal mese prossimo a "dal 1 al 10, per il mese dopo" senza toccare il mese in corso: menu Turno D, <b>Ferie: dal mese prossimo compila dal 1 al 10 il mese dopo</b>. Il pallino giallo nella pagina ferie parte da "Avviso dal numero di assenti" (5).</p></details>
       <details class="domanda"><summary>Qualcuno ha scelto il nome sbagliato</summary><p>In Impostazioni, tabella Telegram, cancella l'ID in quella riga. La persona si registra di nuovo e sceglie il nome giusto.</p></details>
       <details class="domanda"><summary>Il messaggio "Registrati al bot" non c'è più nel canale</summary><p>In Apps Script esegui <code>pubblicaRegistrazione</code> e fissa in alto il nuovo messaggio.</p></details>
       <details class="domanda"><summary>Una persona va via</summary><p>Toglila dal canale e cancella il suo ID nella tabella Telegram. Da Personale sparisce da sola il 1 gennaio, così l'anno resta completo.</p></details>

@@ -148,6 +148,11 @@
 
   /* ---------- disegno ---------- */
 
+  /** Pallino giallo: turno chiesto con, contando anche me, almeno "soglia" assenti (ferie e salti). Solo avviso. */
+  function pieno(t, stato) {
+    return !!(S && S.soglia && stato === 'ferie' && (Number(t.altri) || 0) + 1 >= S.soglia);
+  }
+
   function statoDi(t) {
     if (t.stato === 'occupato') return 'occupato';
     if (ha(voglio, t.g)) return voglio[t.g] ? 'ferie' : 'libero';
@@ -263,7 +268,7 @@
       var t = perGiorno[d];
       if (!t) { griglia.appendChild($('div', 'g', String(d))); continue; }
       var stato = statoDi(t);
-      var c = $('div', 'g turno ' + t.tipo + ' ' + stato + (inAttesa(t.g) ? ' attesa' : ''));
+      var c = $('div', 'g turno ' + t.tipo + ' ' + stato + (inAttesa(t.g) ? ' attesa' : '') + (pieno(t, stato) ? ' pieno' : ''));
       c.appendChild($('div', '', String(d)));
       var etich = stato === 'ferie' ? s.codice : stato === 'occupato' ? t.info : (t.tipo === 'D' ? 'Diurno' : 'Notte');
       c.appendChild($('div', 't', etich));
@@ -275,6 +280,7 @@
     var leg = $('div', 'legenda');
     [['Diurno', 'var(--diurno)'], ['Notturno', 'var(--notturno)'], ['In ferie', 'var(--ferie)'], ['Salto o altro codice', 'var(--lock)']]
       .forEach(function (x) { var e = $('span', '', x[0]); e.style.setProperty('--c', x[1]); leg.appendChild(e); });
+    if (s.soglia) leg.appendChild($('span', 'leg-pieno', 'Già ' + s.soglia + ' o più assenti (solo avviso)'));
     leg.appendChild($('span', 'leg-attesa', 'Non ancora salvato'));
     app.appendChild(leg);
 
@@ -428,6 +434,7 @@
     if (t.stato === 'occupato') { avviso('Qui c\'è ' + t.info + ': si cambia solo nel foglio.'); return; }
     if (!S.aperto) { avviso('Compilazione chiusa per questo mese.'); return; }
     voglio[g] = statoDi(t) !== 'ferie';
+    if (voglio[g] && pieno(t, 'ferie')) avviso('In questo turno siete ' + ((Number(t.altri) || 0) + 1) + ' assenti: non è negata, ma è a rischio.', true);
     // tornato com'era e niente in viaggio per quel turno: non serve spedire
     if (voglio[g] === (t.stato === 'ferie') && !ha(inViaggio, g)) delete voglio[g];
     if (TG && TG.HapticFeedback) try { TG.HapticFeedback.selectionChanged(); } catch (e) {}

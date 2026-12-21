@@ -49,12 +49,16 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 2px
 .turno.occupato { background: var(--lock); border-color: var(--line); color: var(--lock-text); cursor: default; }
 .turno:active:not(.occupato) { transform: scale(.96); }
 .turno.attesa { opacity: .85; outline: 2px dashed var(--ring); outline-offset: -2px; }
+.turno { position: relative; }
+.turno.pieno::after { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%;
+                      background: var(--giallo, #facc15); box-shadow: 0 0 0 2px var(--ferie); }
 .salva { color: var(--hint); font-size: 13px; }
 
 /* legenda */
 .legenda { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 16px; font-size: 12px; color: var(--hint); }
 .legenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px;
                         background: var(--c); border: 1px solid var(--line); }
+.legenda span.leg-pieno::before { background: var(--giallo, #facc15); border-radius: 50%; }
 .leg-attesa::before { background: transparent !important; border: 1px dashed var(--ring) !important; }
 
 /* bottoni */

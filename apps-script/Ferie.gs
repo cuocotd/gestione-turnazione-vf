@@ -59,6 +59,7 @@ function preparaFerie() {
       ['URL app web', '', 'URL della distribuzione "App web" (finisce con /exec)'],
       URL_MINIAPP_RIGA,
       SEDE_RIGA,
+      ASSENTI_RIGA,
     ];
     if (vecchieRegole && vecchieRegole.getLastRow() > 1) {   // riprende i valori del vecchio foglio "Regole ferie"
       const vecchi = {};
@@ -186,6 +187,9 @@ function menuFerie_(menu) {
     .addItem('Ferie: aggiungi un ID Telegram a mano', 'aggiungiIdTelegram')
     .addItem('Ferie: pubblica nel canale il bottone di registrazione', 'pubblicaRegistrazione')
     .addItem('Ferie: prova l\'avviso nel canale', 'provaAvvisoFerie')
+    .addItem('Ferie: prova i promemoria di chiusura (3 messaggi nel canale)', 'provaPromemoriaFerie')
+    .addItem('Ferie: dal mese prossimo compila dal 1 al 10 il mese dopo', 'programmaFerieDal1al10')
+    .addItem('Ferie: annulla il cambio di regole programmato', 'annullaCambioRegoleFerie')
     .addItem('Ferie: apri la compilazione per 2 ore (prova)', 'apriFeriePerProva')
     .addItem('Ferie: chiudi la prova', 'chiudiProvaFerie');
 }
@@ -376,15 +380,22 @@ function tastoNome_(q) {
   const cache = CacheService.getScriptCache(), kr = 'reg' + q.from.id;
   if (admin.length && cache.get(kr)) return risposta('Richiesta gia inviata: aspetta la risposta di un admin.');
   if (!admin.length) { collegaNome_(i, r.nome, q.from, chat, q.message.message_id); return risposta('Registrato come ' + r.nome); }
-  const rich = richieste_();
-  rich[String(i)] = { id: String(q.from.id), nick: nickTelegram_(q.from), ts: Date.now() };
-  salvaRichieste_(rich);
   cache.put(kr, '1', 600);   // al massimo una richiesta ogni 10 minuti per persona
   tg_('editMessageText', { chat_id: chat, message_id: q.message.message_id,
     text: 'Richiesta inviata: un admin deve confermare che sei ' + r.nome + '. Ti scrivo qui appena fatto.' });
-  admin.forEach(a => tg_('sendMessage', { chat_id: a, parse_mode: 'HTML',
-    text: '<b>Richiesta di registrazione</b>\nNome nel foglio: <b>' + esc_(r.nome) + '</b>\nTelegram: ' + esc_(nickTelegram_(q.from)) + ' (ID ' + q.from.id + ')',
-    reply_markup: { inline_keyboard: [[{ text: 'Approva', callback_data: 'r|s|' + i + '|' + q.from.id }, { text: 'Rifiuta', callback_data: 'r|n|' + i + '|' + q.from.id }]] } }));
+  // il messaggio di ogni admin si ricorda, cosi quando uno risponde si chiude per tutti
+  const msg = {};
+  admin.forEach(a => {
+    const x = tg_('sendMessage', { chat_id: a, parse_mode: 'HTML',
+      text: '<b>Richiesta di registrazione</b>\nNome nel foglio: <b>' + esc_(r.nome) + '</b>\nTelegram: ' + esc_(nickTelegram_(q.from)) + ' (ID ' + q.from.id + ')',
+      reply_markup: { inline_keyboard: [[{ text: 'Approva', callback_data: 'r|s|' + i + '|' + q.from.id }, { text: 'Rifiuta', callback_data: 'r|n|' + i + '|' + q.from.id }]] } });
+    if (x && x.ok && x.result) msg[a] = x.result.message_id;
+  });
+  const rich = richieste_(), prima = rich[String(i)];
+  if (prima && prima.msg) Object.keys(prima.msg).forEach(a => tg_('editMessageText', { chat_id: a, message_id: prima.msg[a],
+    text: 'Richiesta chiusa: sostituita da una nuova richiesta per lo stesso nome.' }));
+  rich[String(i)] = { id: String(q.from.id), nick: nickTelegram_(q.from), ts: Date.now(), msg: msg };
+  salvaRichieste_(rich);
   log_('Bot', 'INFO', r.nome, '', '', 'Richiesta di registrazione da ' + nickTelegram_(q.from) + ' (' + q.from.id + ')');
   risposta('Richiesta inviata');
 }
@@ -409,22 +420,30 @@ function tastoRichiesta_(q) {
   if (!q.message || q.message.chat.type !== 'private') return risposta();
   if (!eAdmin_(q.from.id)) return risposta('Riservato agli admin.');
   const p = String(q.data).split('|'), si = p[1] === 's', i = Number(p[2]), id = p[3];
-  const chiude = t => tg_('editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, parse_mode: 'HTML', text: t });
   const rich = richieste_(), r = rich[String(i)];
   const righe = idRighe_(), riga = righe[i];
-  if (!r || r.id !== id || !riga) { chiude('Richiesta non piu valida (gia gestita o scaduta).'); return risposta(); }
+  // chiude la richiesta sul messaggio di questo admin e su quello di tutti gli altri
+  const chiude = t => {
+    const dove = Object.assign({}, (r && r.msg) || {});
+    dove[String(q.message.chat.id)] = q.message.message_id;
+    Object.keys(dove).forEach(a => tg_('editMessageText', { chat_id: a, message_id: dove[a], parse_mode: 'HTML', text: t }));
+  };
+  if (!r || r.id !== id || !riga) {
+    tg_('editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: 'Richiesta non piu valida (gia gestita o scaduta).' });
+    return risposta();
+  }
   delete rich[String(i)];
   salvaRichieste_(rich);
-  const chi = esc_(q.from.first_name || 'un admin');
+  const chi = esc_(nomeAdmin_(q.from));
   if (!si) {
     tg_('sendMessage', { chat_id: id, text: 'La registrazione come ' + riga.nome + ' non e stata confermata. Se e un errore, parla con il capo turno.' });
-    chiude('<b>Rifiutata</b> da ' + chi + ': ' + esc_(riga.nome) + ' · ' + esc_(r.nick));
+    chiude('<b>Richiesta chiusa: rifiutata</b> da ' + chi + '\n' + esc_(riga.nome) + ' · ' + esc_(r.nick));
     log_('Bot', 'INFO', riga.nome, '', '', 'Registrazione rifiutata per ' + r.nick + ' (' + id + ')');
     return risposta('Rifiutata');
   }
-  if (riga.id || righe.some(x => x.nome === riga.nome && x.id)) { chiude('Il nome ' + esc_(riga.nome) + ' e gia collegato a un altro Telegram.'); return risposta(); }
+  if (riga.id || righe.some(x => x.nome === riga.nome && x.id)) { chiude('<b>Richiesta chiusa</b>\nIl nome ' + esc_(riga.nome) + ' e gia collegato a un altro Telegram.'); return risposta(); }
   collegaNome_(i, riga.nome, { id: Number(id), first_name: r.nick }, id, null);
-  chiude('<b>Approvata</b> da ' + chi + ': ' + esc_(riga.nome) + ' · ' + esc_(r.nick));
+  chiude('<b>Richiesta chiusa: approvata</b> da ' + chi + '\n' + esc_(riga.nome) + ' · ' + esc_(r.nick));
   return risposta('Approvata');
 }
 
@@ -528,6 +547,94 @@ function inviaAvvisoFerie_(rg, oggi) {
     reply_markup: { inline_keyboard: [[{ text: '📅 Compila le ferie', url: 'https://t.me/' + me.result.username + '?start=ferie' }]] } });
 }
 
+/* ---------- promemoria di chiusura e cambio delle regole programmato ---------- */
+
+/** Ultimo giorno di compilazione nel mese di d (la chiusura non va oltre la fine del mese). */
+function giornoChiusura_(rg, d) { return Math.min(rg.chiusura, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()); }
+
+/**
+ * Dal controllo orario, nel canale:
+ *  - il giorno prima della chiusura, dalle 7: "domani si chiude";
+ *  - l'ultimo giorno, dalle 7: "oggi e l'ultimo giorno";
+ *  - appena finita la compilazione (il primo controllo dopo mezzanotte): "chiusa, da ora chiedi a un admin".
+ * Ognuno una volta sola al mese. Fermi se c'e un cambio di regole programmato non ancora fatto.
+ */
+function promemoriaFerie_() {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('CAMBIO_REGOLE_FERIE')) return;
+  const rg = regole_(), oggi = new Date(), h = Number(Utilities.formatDate(oggi, TZ, 'H'));
+  const una = (nome, d) => {   // true la prima volta in quel mese
+    const k = 'FERIE_' + nome, v = Utilities.formatDate(d, TZ, 'yyyy-MM');
+    if (p.getProperty(k) === v) return false;
+    p.setProperty(k, v);
+    return true;
+  };
+  const chiude = giornoChiusura_(rg, oggi), g = oggi.getDate();
+  if (h >= 7 && chiude > rg.apertura) {
+    if (g === chiude - 1 && chiude - 1 > rg.apertura && una('VIGILIA', oggi)) inviaPromemoriaFerie_(rg, oggi, 'vigilia');
+    if (g === chiude && una('ULTIMO', oggi)) inviaPromemoriaFerie_(rg, oggi, 'ultimo');
+  }
+  const ieri = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() - 1);
+  if (ieri.getDate() === giornoChiusura_(rg, ieri) && ieri.getDate() >= rg.apertura && una('CHIUSA', ieri)) inviaPromemoriaFerie_(rg, ieri, 'chiusa');
+}
+
+/** Il messaggio nel canale. quando = un giorno del mese di compilazione. */
+function inviaPromemoriaFerie_(rg, quando, tipo) {
+  const d = new Date(quando.getFullYear(), quando.getMonth() + rg.mesiAvanti, 1);
+  if (!foglioDi_(d)) return;   // il mese non c'e nel file: niente da compilare
+  const mese = NOMI_MESI[d.getMonth()] + ' ' + d.getFullYear();
+  const fine = Utilities.formatDate(new Date(quando.getFullYear(), quando.getMonth(), giornoChiusura_(rg, quando)), TZ, 'd/MM');
+  const msg = { chat_id: chatGruppo_(), parse_mode: 'HTML' };
+  if (tipo === 'chiusa') {
+    msg.text = '<b>Ferie di ' + mese + ': compilazione chiusa</b>\n' +
+      'Da ora le ferie di ' + NOMI_MESI[d.getMonth()] + ' non si mettono piu dal bot: per aggiungerne o toglierne contatta un admin.';
+    msg.disable_notification = true;   // arriva poco dopo mezzanotte: senza suono
+  } else {
+    const me = tg_('getMe', {});
+    if (!me.ok) throw new Error('getMe: ' + JSON.stringify(me));
+    msg.text = tipo === 'vigilia'
+      ? '<b>Ferie di ' + mese + ': domani si chiude</b>\nSi compilano fino a domani ' + fine + ' compreso. Se non l\'hai ancora fatto, tocca il bottone.'
+      : '<b>Ferie di ' + mese + ': oggi e l\'ultimo giorno</b>\nSi compilano fino a stasera (' + fine + '). Dopo, per aggiungerne serve un admin.';
+    msg.reply_markup = { inline_keyboard: [[{ text: '📅 Compila le ferie', url: 'https://t.me/' + me.result.username + '?start=ferie' }]] };
+  }
+  tg_('sendMessage', msg);
+  log_('Bot', 'INFO', 'Promemoria ferie', '', '', tipo + ' · ' + mese);
+}
+
+function provaPromemoriaFerie() { ['vigilia', 'ultimo', 'chiusa'].forEach(t => inviaPromemoriaFerie_(regole_(), new Date(), t)); }
+
+/**
+ * Menu / editor: dal primo giorno del mese prossimo le ferie si compilano dal 1 al 10 per il mese successivo
+ * (Mesi avanti 1, Chiusura 10). Fino ad allora resta tutto com'e (il mese che si sta compilando resta aperto)
+ * e i promemoria di chiusura sono fermi. Per altri valori cambia la riga qui sotto prima di eseguirla.
+ */
+function programmaFerieDal1al10() {
+  const oggi = new Date(), dal = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 1);
+  PropertiesService.getScriptProperties().setProperty('CAMBIO_REGOLE_FERIE', JSON.stringify({
+    dal: Utilities.formatDate(dal, TZ, 'yyyy-MM-dd'), valori: { 'Mesi avanti': 1, 'Apertura dal giorno': 1, 'Chiusura al giorno': 10 } }));
+  const msg = 'Dal ' + Utilities.formatDate(dal, TZ, 'd/MM/yyyy') + ': ferie dal 1 al 10 di ogni mese, per il mese successivo.';
+  try { SpreadsheetApp.getActive().toast(msg, 'Ferie', 8); } catch (err) {}
+  console.log(msg);
+}
+function annullaCambioRegoleFerie() { PropertiesService.getScriptProperties().deleteProperty('CAMBIO_REGOLE_FERIE'); }
+
+/** Dal controllo orario: se e arrivato il giorno, scrive i nuovi valori in Impostazioni (FerieRegole). */
+function cambioRegoleFerie_() {
+  const p = PropertiesService.getScriptProperties(), c = p.getProperty('CAMBIO_REGOLE_FERIE');
+  if (!c) return;
+  const x = JSON.parse(c);
+  if (Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd') < x.dal) return;
+  const rng = SpreadsheetApp.getActive().getRangeByName('FerieRegole');
+  if (!rng) return;
+  const v = rng.getValues();
+  v.forEach((r, i) => { const k = String(r[0]).trim(); if (k in x.valori) rng.getCell(i + 1, 2).setValue(x.valori[k]); });
+  p.deleteProperty('CAMBIO_REGOLE_FERIE');
+  REGOLE_LETTE = null;
+  log_('Bot', 'INFO', 'Regole ferie cambiate', '', '', JSON.stringify(x.valori));
+  admin_().forEach(a => tg_('sendMessage', { chat_id: a, text: 'Regole ferie aggiornate come programmato: ' +
+    Object.keys(x.valori).map(k => k + ' ' + x.valori[k]).join(', ') + '.' }));
+}
+
 /**
  * Manda (o aggiorna, se c'e idMessaggio) il riepilogo delle ferie con UN bottone: "📅 Apri il calendario".
  * I turni si scelgono nel calendario (Mini App), non piu con una griglia di bottoni in chat.
@@ -593,6 +700,7 @@ function regole_() {
     url: String(r['URL app web'] || '').trim(),
     miniApp: String(r['URL Mini App'] || '').trim(),   // pagina ferie (Cloudflare Pages)
     sede: String(r['Nome sede'] || '').trim(),          // es. "Distaccamento di ...": email, pagina ferie
+    soglia: num(ASSENTI_RIGA[0], 5),                    // pallino giallo nella pagina ferie da questo numero di assenti
   };
 }
 
@@ -637,12 +745,14 @@ function turniMese_(m, nome, rg, dati) {
   if (!dati) return null;
   const io = dati.squadra.find(p => p.nome === nome);
   if (!io) return null;
-  const codici = dati.codici[io.riga], turni = [];
+  const codici = dati.codici[io.riga], turni = [], assenti = CODICI_ASSENTI_(rg);
   dati.date.forEach((d, c) => {
     if (!d || !d.tipo) return;
     const mio = codici[c] || '';
+    // gli altri della squadra gia assenti in quel turno (ferie e salti): per il pallino giallo
+    const altri = dati.squadra.filter(p => p.riga !== io.riga && assenti.indexOf((dati.codici[p.riga] || [])[c] || '') >= 0).length;
     turni.push({ g: d.g, giorno: d.giorno, sett: d.sett, tipo: d.tipo,
-      stato: mio === rg.codice ? 'ferie' : mio ? 'occupato' : 'libero', info: mio });
+      stato: mio === rg.codice ? 'ferie' : mio ? 'occupato' : 'libero', info: mio, altri: altri });
   });
   return turni;
 }
@@ -664,10 +774,13 @@ function turniMese_(m, nome, rg, dati) {
 /** Righe aggiunte nel tempo alla tabella delle regole ferie di Impostazioni. */
 const URL_MINIAPP_RIGA = ['URL Mini App', '', 'Indirizzo della pagina ferie, es. https://telegram-ferie-mini-app.pages.dev/turno-b-sede/ (vedi la documentazione)'];
 const SEDE_RIGA = ['Nome sede', '', 'Es. "Distaccamento di ...": in fondo alle email e in cima alla pagina ferie'];
+const ASSENTI_RIGA = ['Avviso dal numero di assenti', 5, 'Pagina ferie: pallino giallo su un turno chiesto quando gli assenti (ferie L, LP e salti SP) arrivano a questo numero. E solo un avviso, non blocca nulla'];
+/** Codici che contano come assenti per il pallino giallo. */
+const CODICI_ASSENTI_ = rg => [rg.codice, 'LP', 'SP'];
 
 /** Aggiunge sotto le regole ferie le righe che mancano (usa le righe vuote sotto la tabella). */
 function rigaMiniApp_() {
-  [URL_MINIAPP_RIGA, SEDE_RIGA].forEach(riga => {
+  [URL_MINIAPP_RIGA, SEDE_RIGA, ASSENTI_RIGA].forEach(riga => {
     const ss = SpreadsheetApp.getActive(), rng = ss.getRangeByName('FerieRegole');
     if (!rng) return;
     if (rng.getValues().some(x => String(x[0]).trim() === riga[0])) return;
@@ -815,6 +928,7 @@ function statoMiniApp_(nome, fresco, dati) {
     apertura: rg.apertura, chiusura: rg.chiusura,
     fine: m.fine, prossima: m.prossima,
     codice: rg.codice,
+    soglia: rg.soglia,
     turni: turni,
     inFerie: turni.filter(t => t.stato === 'ferie').length,
   };
