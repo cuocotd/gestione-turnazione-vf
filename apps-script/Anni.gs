@@ -474,10 +474,11 @@ function preparaAdmin_() {
   comandiAdmin_();
 }
 
-/** Nel menu dei comandi del bot, nella chat di ogni admin: anche /listone, /controllo, /prova. */
+/** Nel menu dei comandi del bot, nella chat di ogni admin: anche /invia, /listone, /controllo, /prova. */
 function comandiAdmin_() {
   admin_().forEach(id => tg_('setMyCommands', { scope: { type: 'chat', chat_id: Number(id) }, commands: [
     { command: 'ferie', description: 'Scegli i turni di ferie' },
+    { command: 'invia', description: 'Admin: invia listone, ferie, buoni pasto o quota mensa' },
     { command: 'listone', description: 'Admin: invia ora il listone nel canale' },
     { command: 'controllo', description: 'Admin: controllo completo' },
     { command: 'prova', description: 'Admin: apri la compilazione ferie per 2 ore' },
@@ -486,12 +487,14 @@ function comandiAdmin_() {
 
 /** Comandi degli admin in chat privata. true se il messaggio era un comando admin. */
 function comandoAdmin_(m) {
-  const cmd = (String(m.text || '').match(/^\/(listone|controllo|prova)\b/i) || [])[1];
+  const cmd = (String(m.text || '').match(/^\/(invia|listone|controllo|prova)\b/i) || [])[1];
   if (!cmd) return false;
   const chat = m.chat.id;
   if (!eAdmin_(m.from.id)) { tg_('sendMessage', { chat_id: chat, text: 'Comando riservato agli admin.' }); return true; }
   const c = cmd.toLowerCase();
-  if (c === 'listone') {
+  if (c === 'invia') {
+    tg_('sendMessage', Object.assign({ chat_id: chat }, schermataInvia_('menu')));
+  } else if (c === 'listone') {
     let esito;
     try { esito = inviaListone() ? '✅ Listone inviato nel canale.' : '❌ Non inviato: ' + (SpreadsheetApp.getActive().getRangeByName('StatoListone').getDisplayValue() || 'listone vuoto'); }
     catch (err) { esito = '❌ Non inviato: ' + err; }
@@ -508,6 +511,162 @@ function comandoAdmin_(m) {
     telegram_(chat, '🧪 Compilazione ferie aperta per 2 ore (per tutti). Scrivi /ferie per il calendario. Le L messe sono vere.', false);
   }
   return true;
+}
+
+/* =====================================================================
+ * /invia (solo admin, chat privata): menu con i tasti per inviare a mano
+ * il listone del prossimo turno, le ferie al CT (email), i buoni pasto al CD (email)
+ * e la quota mensa nel canale. Ogni invio chiede conferma; dopo l'invio il messaggio
+ * dice com'e andata, con i tasti Rinvia e Chiudi.
+ * Tasti: "a|menu", "a|c|<cosa>" (conferma), "a|s|<n>|<cosa>|<mesi>" (invia),
+ * "a|x" (chiudi il menu), "a|f" (togli i tasti e lascia il resoconto).
+ * <n> e un numero usa e getta: un doppio tocco sullo stesso tasto non invia due volte.
+ * ===================================================================== */
+
+const INVII = {
+  listone: 'Listone del prossimo turno',
+  ferie: 'Ferie al CT (email)',
+  buoni: 'Buoni pasto al CD (email)',
+  mensa: 'Quota mensa nel canale',
+};
+
+const etichettaMeseTg_ = m => NOMI_MESI[m.mese] + ' ' + m.anno;
+const codiceMese_ = m => m.anno + '-' + ('0' + (m.mese + 1)).slice(-2);
+function daCodiceMese_(c) { const x = String(c).split('-'); return { anno: Number(x[0]), mese: Number(x[1]) - 1 }; }
+const nonceInvio_ = () => Date.now().toString(36).slice(-6);
+const tasto_ = (text, dato) => ({ text: text, callback_data: dato });
+
+/** Il testo e i tasti di una schermata: { text, parse_mode, reply_markup }. */
+function schermataInvia_(cosa) {
+  const indietro = [tasto_('⬅️ Indietro', 'a|menu'), tasto_('✖️ Chiudi', 'a|x')];
+  if (cosa === 'menu') {
+    return { text: '<b>📤 Cosa vuoi inviare?</b>\nPrima di partire ti chiedo conferma.', parse_mode: 'HTML', reply_markup: { inline_keyboard: [
+      [tasto_('📋 ' + INVII.listone, 'a|c|listone')],
+      [tasto_('🏖 ' + INVII.ferie, 'a|c|ferie')],
+      [tasto_('🍽 ' + INVII.buoni, 'a|c|buoni')],
+      [tasto_('💶 ' + INVII.mensa, 'a|c|mensa')],
+      [tasto_('✖️ Chiudi', 'a|x')],
+    ] } };
+  }
+  const n = nonceInvio_();
+  const ss = SpreadsheetApp.getActive(), oggi = new Date();
+  if (cosa === 'listone') {
+    SpreadsheetApp.flush();
+    const anteprima = ss.getRangeByName('MessaggioTelegram').getDisplayValue().trim();
+    if (!anteprima) {
+      const motivo = ss.getRangeByName('StatoListone').getDisplayValue() || 'Il listone e vuoto.';
+      return { text: '<b>📋 Listone</b>\n❌ Ora non c\'e niente da inviare: ' + esc_(motivo), parse_mode: 'HTML', reply_markup: { inline_keyboard: [indietro] } };
+    }
+    const sh = ss.getSheetByName('Listone'), d = sh.getRange('BM1').getValue(), tipo = sh.getRange('BM2').getDisplayValue();
+    const quando = d instanceof Date ? GIORNI[d.getDay()] + ' ' + d.getDate() + ' ' + NOMI_MESI[d.getMonth()] + ' · ' + tipo : tipo;
+    const aMano = ss.getRangeByName('DataListone').getDisplayValue() !== '';
+    return { text: '<b>📋 Listone</b>\nTurno: <b>' + esc_(quando) + '</b>' + (aMano ? '\n<i>Data scelta a mano nella Home (DataListone).</i>' : '') +
+      '\nVa nel canale. Lo invio?', parse_mode: 'HTML', reply_markup: { inline_keyboard: [[tasto_('✅ Invia nel canale', 'a|s|' + n + '|listone')], indietro] } };
+  }
+  if (cosa === 'ferie') {
+    const a = emailCT_();
+    if (!a) return { text: '<b>🏖 Ferie al CT</b>\n❌ Manca l\'indirizzo: scrivilo in Impostazioni, EmailCT.', parse_mode: 'HTML', reply_markup: { inline_keyboard: [indietro] } };
+    const questo = { anno: oggi.getFullYear(), mese: oggi.getMonth() };
+    const d2 = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 1), prossimo = { anno: d2.getFullYear(), mese: d2.getMonth() };
+    const righe = [];
+    if (foglioDi_(d2)) {
+      righe.push([tasto_('✅ ' + NOMI_MESI[questo.mese] + ' e ' + NOMI_MESI[prossimo.mese], 'a|s|' + n + '|ferie|' + codiceMese_(questo) + ',' + codiceMese_(prossimo))]);
+      righe.push([tasto_('Solo ' + etichettaMeseTg_(prossimo), 'a|s|' + n + '|ferie|' + codiceMese_(prossimo)),
+                  tasto_('Solo ' + etichettaMeseTg_(questo), 'a|s|' + n + '|ferie|' + codiceMese_(questo))]);
+    } else righe.push([tasto_('✅ ' + etichettaMeseTg_(questo), 'a|s|' + n + '|ferie|' + codiceMese_(questo))]);
+    righe.push(indietro);
+    return { text: '<b>🏖 Ferie al CT</b>\nEmail con il PDF del programma ferie a:\n<code>' + esc_(a.replace(/,/g, ', ')) + '</code>\nQuali mesi?', parse_mode: 'HTML', reply_markup: { inline_keyboard: righe } };
+  }
+  if (cosa === 'buoni' || cosa === 'mensa') {
+    const scorso = meseScorsoNelFile_(), questo = { anno: oggi.getFullYear(), mese: oggi.getMonth() };
+    const mesi = codiceMese_(scorso) === codiceMese_(questo) ? [scorso] : [scorso, questo];
+    let testa;
+    if (cosa === 'buoni') {
+      const a = indirizzi_('EmailCD');
+      if (!a) return { text: '<b>🍽 Buoni pasto al CD</b>\n❌ Manca l\'indirizzo: scrivilo in Impostazioni, EmailCD.', parse_mode: 'HTML', reply_markup: { inline_keyboard: [indietro] } };
+      testa = '<b>🍽 Buoni pasto al CD</b>\nEmail con il PDF firmato della tabella buoni pasto a:\n<code>' + esc_(a.replace(/,/g, ', ')) + '</code>';
+    } else testa = '<b>💶 Quota mensa nel canale</b>\nImmagine della tabella con la quota di ognuno e il totale, nel canale.';
+    return { text: testa + '\nQuale mese?', parse_mode: 'HTML', reply_markup: { inline_keyboard: [
+      mesi.map((m, i) => tasto_((i ? '' : '✅ ') + etichettaMeseTg_(m) + (i ? ' (in corso)' : ''), 'a|s|' + n + '|' + cosa + '|' + codiceMese_(m))),
+      indietro] } };
+  }
+  return schermataInvia_('menu');
+}
+
+/** Esegue l'invio. Restituisce { ok, testo } con il resoconto (HTML). */
+function eseguiInvio_(cosa, mesi) {
+  const ora = () => Utilities.formatDate(new Date(), TZ, 'HH:mm');
+  const nomi = mesi.map(etichettaMeseTg_).join(' e ');
+  const email = (a, invia) => {
+    const prima = MailApp.getRemainingDailyQuota();
+    invia();   // MailApp si ferma con un errore se Gmail non accetta l'email
+    const dopo = MailApp.getRemainingDailyQuota();
+    return '✅ <b>Email inviata</b> alle ' + ora() + ' a\n<code>' + esc_(a.replace(/,/g, ', ')) + '</code>\n' +
+      '<i>Gmail l\'ha presa in carico' + (dopo < prima ? '' : ' (quota invariata: controlla in Posta inviata)') +
+      '. Invii email rimasti oggi: ' + dopo + '. Se l\'indirizzo non esiste, la risposta di errore arriva nella casella Gmail del turno.</i>';
+  };
+  if (cosa === 'listone') {
+    if (!inviaListone()) return { ok: false, testo: '❌ Listone non inviato: ' + esc_(SpreadsheetApp.getActive().getRangeByName('StatoListone').getDisplayValue() || 'listone vuoto') };
+    return { ok: true, testo: '✅ <b>Listone inviato nel canale</b> alle ' + ora() + '.' };
+  }
+  if (cosa === 'ferie') {
+    const a = emailCT_();
+    if (!a) return { ok: false, testo: '❌ Manca l\'indirizzo EmailCT in Impostazioni.' };
+    const t = email(a, () => inviaFerie_(mesi, 'invio dal bot', true, false));
+    log_('Invio', 'OK', 'Ferie al CT per email', '', '', nomi + ' · ' + a);
+    return { ok: true, testo: '<b>🏖 Ferie ' + esc_(nomi) + '</b>\n' + t };
+  }
+  if (cosa === 'buoni') {
+    const a = indirizzi_('EmailCD');
+    if (!a) return { ok: false, testo: '❌ Manca l\'indirizzo EmailCD in Impostazioni.' };
+    const t = email(a, () => inviaBuoni_(mesi[0], true, false));
+    log_('Invio', 'OK', 'Buoni pasto al CD per email', '', '', nomi + ' · ' + a);
+    return { ok: true, testo: '<b>🍽 Buoni pasto ' + esc_(nomi) + '</b>\n' + t };
+  }
+  if (cosa === 'mensa') {
+    inviaBuoni_(mesi[0], false, true);
+    log_('Invio', 'OK', 'Quota mensa nel canale', '', '', nomi);
+    return { ok: true, testo: '✅ <b>Quota mensa ' + esc_(nomi) + '</b> inviata nel canale alle ' + ora() + '.' };
+  }
+  return { ok: false, testo: 'Invio sconosciuto.' };
+}
+
+/** Tocco su un tasto del menu /invia. */
+function tastoInvia_(q) {
+  const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
+  if (!q.message || q.message.chat.type !== 'private') return risposta();
+  if (!eAdmin_(q.from.id)) return risposta('Riservato agli admin.');
+  const chat = q.message.chat.id, id = q.message.message_id;
+  const mostra = s => tg_('editMessageText', Object.assign({ chat_id: chat, message_id: id }, s));
+  const p = String(q.data).split('|');
+  if (p[1] === 'menu') { risposta(); return mostra(schermataInvia_('menu')); }
+  if (p[1] === 'x') { risposta(); return tg_('editMessageText', { chat_id: chat, message_id: id, text: 'Menu invii chiuso. Scrivi /invia per riaprirlo.' }); }
+  if (p[1] === 'f') { risposta(); return tg_('editMessageReplyMarkup', { chat_id: chat, message_id: id, reply_markup: { inline_keyboard: [] } }); }
+  if (p[1] === 'c') { risposta(); return mostra(schermataInvia_(p[2])); }
+  if (p[1] !== 's' || !INVII[p[3]]) return risposta();
+  // un tasto vale una volta sola: un doppio tocco (o Telegram che ripete) non invia due volte
+  const cache = CacheService.getScriptCache(), chiave = 'invio|' + chat + '|' + id + '|' + p[2];
+  if (cache.get(chiave)) return risposta('Gia fatto.');
+  cache.put(chiave, '1', 21600);
+  const cosa = p[3], mesi = p[4] ? p[4].split(',').map(daCodiceMese_) : [];
+  risposta('Invio in corso…');
+  mostra({ text: '⏳ <b>' + esc_(INVII[cosa]) + '</b>' + (mesi.length ? ' · ' + esc_(mesi.map(etichettaMeseTg_).join(' e ')) : '') +
+    '\nInvio in corso, puo volerci fino a un minuto…', parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
+  // l'invio puo durare un minuto: il bot intanto deve poter rispondere agli altri (lock dello script lasciato),
+  // ma i lavori programmati che cambiano gli stessi fogli aspettano (lock del documento)
+  if (BOT_LOCK_) try { BOT_LOCK_.releaseLock(); } catch (err) {}
+  const lockFoglio = LockService.getDocumentLock();
+  let esito;
+  if (!lockFoglio.tryLock(60000)) esito = { ok: false, testo: '❌ <b>' + esc_(INVII[cosa]) + ': non inviato</b>\nUn lavoro programmato sta usando il foglio. Riprova tra un minuto.' };
+  else try { esito = eseguiInvio_(cosa, mesi); }
+  catch (err) {
+    esito = { ok: false, testo: '❌ <b>' + esc_(INVII[cosa]) + ': non inviato</b>\n' + esc_(String(err).slice(0, 400)) };
+    log_('Invio', 'ERRORE', INVII[cosa], '', '', String(err));
+  } finally { lockFoglio.releaseLock(); }
+  const n = nonceInvio_(), ancora = 'a|s|' + n + '|' + cosa + (p[4] ? '|' + p[4] : '');
+  mostra({ text: esito.testo, parse_mode: 'HTML', reply_markup: { inline_keyboard: [
+    [tasto_(esito.ok ? '🔁 Rinvia' : '🔁 Riprova', ancora), tasto_('📤 Altro invio', 'a|menu')],
+    [tasto_('✖️ Chiudi', 'a|f')]] } });
 }
 
 /* =====================================================================

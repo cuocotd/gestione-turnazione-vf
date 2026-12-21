@@ -264,10 +264,12 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
   - `/ferie`, in chat privata: riepilogo e bottone del calendario;
   - `/nota testo`, nel canale o nel gruppo: aggiunge una nota al prossimo turno, nella riga "Lavori / note del turno" del foglio Servizio. `/nota` da sola mostra le note del prossimo turno.
 - **Comandi admin** (chat privata):
+  - `/invia`: menu con i tasti per inviare a mano, con conferma prima e resoconto dopo (Rinvia / Chiudi):
+    listone del prossimo turno nel canale, ferie al CT per email, buoni pasto al CD per email, quota mensa nel canale;
   - `/listone`: invia ora il listone;
   - `/controllo`: controllo completo;
   - `/prova`: apre la compilazione ferie per 2 ore, per provare. Le L messe sono vere.
-- **Foglio Log**: una riga per ogni ferie messa o tolta, listone, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
+- **Foglio Log**: una riga per ogni ferie messa o tolta, listone, invio dal bot, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
 - **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin.
 
 ## 7. Aggiornare il codice
@@ -345,7 +347,8 @@ Da lì ogni modifica su GitHub si pubblica da sola in un minuto.
 | Il controllo dice che la pagina ferie non risponde | Controlla URL Mini App e prova il collegamento dalla pagina di installazione |
 | La pagina ferie è lenta | Il controllo completo dice se lo strato veloce è attivo e, se no, cosa manca (sezione 5.1) |
 | "Non ancora salvato · riprovo" | Rete assente o Google lento: le modifiche restano sul telefono e partono da sole. Non serve ritoccare |
-| Il listone non è partito | Lo script riprova da solo dopo 5 e 10 minuti e avvisa gli admin. Con `/listone` lo mandi subito |
+| Il listone non è partito | Lo script riprova da solo dopo 5 e 10 minuti e avvisa gli admin. Con `/listone` (o `/invia`) lo mandi subito |
+| Email al CT o al CD da rimandare | `/invia` nel bot, scegli cosa e il mese, poi Rinvia se serve |
 
 ## 11. Cosa c'è in questo repository
 

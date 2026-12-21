@@ -239,6 +239,7 @@ function provaBot() {
  * pensa che la risposta non sia arrivata) non succede niente. Si risponde con HtmlService: risposta diretta,
  * senza il rinvio (302) che fa ContentService e che Telegram prende per un errore.
  */
+var BOT_LOCK_ = null;
 function doPost(e) {
   if (e && e.parameter && e.parameter.api) return apiMiniApp_(e);   // pagina ferie su Cloudflare
   const ok = HtmlService.createHtmlOutput('ok').setTitle('gtvf-bot');   // il titolo serve al controllo completo
@@ -250,6 +251,7 @@ function doPost(e) {
   if (!u || typeof u.update_id !== 'number') return ok;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) return ok;
+  BOT_LOCK_ = lock;   // un invio lungo da /invia lo lascia prima di partire, cosi il bot continua a rispondere
   try {
     const ultimo = Number(p.getProperty('TG_ULTIMO_UPDATE') || 0);
     if (u.update_id <= ultimo) return ok;   // gia fatto
@@ -259,7 +261,9 @@ function doPost(e) {
     if (quando && Date.now() / 1000 - quando > 3600) return ok;
     if (u.chat_member) nuovoMembro_(u.chat_member);
     else if (u.callback_query) {
-      if (String(u.callback_query.data || '').indexOf('n|') === 0) tastoNome_(u.callback_query);
+      const dato = String(u.callback_query.data || '');
+      if (dato.indexOf('n|') === 0) tastoNome_(u.callback_query);
+      else if (dato.indexOf('a|') === 0) tastoInvia_(u.callback_query);
       else tastoFerie_(u.callback_query);
     }
     else {
