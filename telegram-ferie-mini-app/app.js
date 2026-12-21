@@ -72,13 +72,13 @@
     try {
       TG.ready();
       TG.expand();
-      var t = TG.themeParams || {}, r = document.documentElement.style;
-      if (t.bg_color) r.setProperty('--bg', t.bg_color);
-      if (t.text_color) r.setProperty('--text', t.text_color);
-      if (t.hint_color) r.setProperty('--hint', t.hint_color);
-      if (t.secondary_bg_color) r.setProperty('--card', t.secondary_bg_color);
-      if (t.button_color) r.setProperty('--btn', t.button_color);
-      if (t.button_text_color) r.setProperty('--btn-text', t.button_text_color);
+      // colori propri (stile neutro), chiaro o scuro come Telegram
+      var scuro = TG.colorScheme === 'dark';
+      document.documentElement.classList.toggle('scuro', scuro);
+      document.documentElement.classList.toggle('chiaro', !scuro);
+      var fondo = scuro ? '#09090b' : '#ffffff';
+      if (TG.setHeaderColor) TG.setHeaderColor(fondo);
+      if (TG.setBackgroundColor) TG.setBackgroundColor(fondo);
     } catch (e) {}
   }
 
@@ -175,11 +175,11 @@
     } else if (aggiorno) {
       cls = 'lavoro'; testo = 'Aggiorno dal foglio…';
     } else if (S && S.inSospeso) {
-      cls = 'quasi'; testo = 'Salvato ✓ · lo scrivo nel foglio…';
+      cls = 'quasi'; testo = 'Salvato · lo scrivo nel foglio…';
     } else if (dallaCache) {
       cls = 'quasi'; testo = 'Ultimo stato visto su questo telefono';
     } else {
-      testo = 'Tutto salvato nel foglio ✓';
+      testo = 'Tutto salvato nel foglio';
     }
     p.className = 'pillola ' + cls;
     p.textContent = '';
@@ -187,7 +187,7 @@
     p.appendChild($('span', '', testo));
     if (bottone) { var b = $('button', 'mini', bottone); b.id = 'riprova-ora'; p.appendChild(b); }
     bottoneChiudi();
-    if (veloce) { var v = $('span', 'veloce', '⚡ veloce'); v.title = 'Risposte dallo strato veloce di Cloudflare'; p.appendChild(v); }
+    if (veloce) { var v = $('span', 'veloce', 'veloce'); v.title = 'Risposte dallo strato veloce di Cloudflare'; p.appendChild(v); }
   }
   setInterval(function () { if (riprova.quando) pillola(); }, 1000);
 
@@ -198,12 +198,12 @@
     var n = quantiInAttesa();
     if (chiudendo && n) { b.textContent = 'Salvo, poi chiudo…'; b.disabled = true; }
     else if (riprova.quando && n) { b.textContent = 'Chiudi: salvo alla prossima apertura'; b.disabled = false; }
-    else { b.textContent = n ? 'Salva e chiudi' : 'Fatto ✓ Chiudi'; b.disabled = false; }
+    else { b.textContent = n ? 'Salva e chiudi' : 'Fatto, chiudi'; b.disabled = false; }
   }
   function chiudi() {
     if (TG && TG.HapticFeedback) try { TG.HapticFeedback.notificationOccurred('success'); } catch (e) {}
     var b = document.getElementById('chiudi');
-    if (b) { b.textContent = 'Salvato ✓'; b.disabled = true; }
+    if (b) { b.textContent = 'Salvato'; b.disabled = true; }
     setTimeout(function () {
       if (TG && TG.close) try { TG.close(); return; } catch (e) {}
       try { window.close(); } catch (e) {}
@@ -265,7 +265,7 @@
       var stato = statoDi(t);
       var c = $('div', 'g turno ' + t.tipo + ' ' + stato + (inAttesa(t.g) ? ' attesa' : ''));
       c.appendChild($('div', '', String(d)));
-      var etich = stato === 'ferie' ? s.codice : stato === 'occupato' ? '🔒 ' + t.info : (t.tipo === 'D' ? 'Diurno' : 'Notte');
+      var etich = stato === 'ferie' ? s.codice : stato === 'occupato' ? t.info : (t.tipo === 'D' ? 'Diurno' : 'Notte');
       c.appendChild($('div', 't', etich));
       c.setAttribute('data-g', t.g);
       griglia.appendChild(c);
@@ -459,10 +459,11 @@
     nascostaDa = 0;
   }
   document.addEventListener('visibilitychange', ritorno);
+  if (TG && TG.onEvent) try { TG.onEvent('themeChanged', tema); } catch (e) {}
   if (TG && TG.onEvent) try { TG.onEvent('activated', function () { nascostaDa = nascostaDa || 1; ritorno(); }); TG.onEvent('deactivated', function () { nascostaDa = Date.now(); }); } catch (e) {}
 
   tema();
-  var DAL_BOT = 'Apri il calendario dal bot: scrivi /ferie al bot e tocca "📅 Apri il calendario".';
+  var DAL_BOT = 'Apri il calendario dal bot: scrivi /ferie al bot e tocca "Apri il calendario".';
   if (!api || (!(ACC.u && ACC.k) && !ACC.initData)) { errore(DAL_BOT); return; }
   // l'ultimo stato visto si mostra subito (e si puo gia toccare), poi arriva quello vero
   try {

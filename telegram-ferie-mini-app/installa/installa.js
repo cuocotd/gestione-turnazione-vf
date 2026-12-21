@@ -53,7 +53,7 @@
     }
     var perc = obblTutte ? Math.round(obblFatte * 100 / obblTutte) : 0;
     document.getElementById('pieno').style.width = perc + '%';
-    document.getElementById('numeri').textContent = perc === 100 ? 'Fatto ✓' : obblFatte + ' di ' + obblTutte + ' · ' + perc + '%';
+    document.getElementById('numeri').textContent = perc === 100 ? 'Completato' : obblFatte + ' di ' + obblTutte + ' · ' + perc + '%';
     document.getElementById('avanzamento').classList.toggle('finito', perc === 100);
     document.getElementById('finito').hidden = perc !== 100;
   }
@@ -98,7 +98,7 @@
   document.getElementById('url-guida').textContent = urlGuida;
   document.getElementById('copia-guida').addEventListener('click', function () {
     var b = this;
-    if (navigator.clipboard) navigator.clipboard.writeText(urlGuida).then(function () { b.textContent = 'Copiato ✓'; });
+    if (navigator.clipboard) navigator.clipboard.writeText(urlGuida).then(function () { b.textContent = 'Copiato'; });
   });
 
   /* ---------- indirizzo della pagina ferie per questo turno ---------- */
@@ -117,7 +117,7 @@
   campoTurno.addEventListener('input', aggiornaUrl);
   campoSede.addEventListener('input', aggiornaUrl);
   copiaUrl.addEventListener('click', function () {
-    if (navigator.clipboard) navigator.clipboard.writeText(outUrl.textContent).then(function () { copiaUrl.textContent = 'Copiato ✓'; });
+    if (navigator.clipboard) navigator.clipboard.writeText(outUrl.textContent).then(function () { copiaUrl.textContent = 'Copiato'; });
   });
 
   /* ---------- prova del collegamento ---------- */
@@ -132,7 +132,7 @@
     fetch(api + '?api=1', { method: 'POST', body: '{"azione":"ping"}', headers: { 'Content-Type': 'text/plain;charset=utf-8' } })
       .then(function (r) { return r.json(); })
       .then(function (r) {
-        if (r && r.ok) esito(esitoPing, '✓ Collegamento riuscito in ' + (Date.now() - t0) + ' ms. Il bot può aprire la pagina ferie.', true);
+        if (r && r.ok) esito(esitoPing, 'Collegamento riuscito in ' + (Date.now() - t0) + ' ms. Il bot può aprire la pagina ferie.', true);
         else esito(esitoPing, 'Risponde, ma non come previsto: hai pubblicato una Nuova versione con il codice aggiornato?', false);
       })
       .catch(function () {
@@ -198,7 +198,7 @@
       uscita.value = b64;
       var ok = b64.length <= MAX_TESTO;
       bottoneCopia.disabled = !ok;
-      esito(info, ok ? '✓ ' + w + ' × ' + h + ' pixel, ' + b64.length + ' caratteri. Copia il testo e incollalo nella proprietà script FIRMA_PNG.'
+      esito(info, ok ? w + ' × ' + h + ' pixel, ' + b64.length + ' caratteri. Copia il testo e incollalo nella proprietà script FIRMA_PNG.'
         : 'Troppo grande (' + b64.length + ' caratteri, massimo ' + MAX_TESTO + '): abbassa la soglia o usa una foto più pulita.', ok);
     }).catch(function (e) { esito(info, 'Questo browser non riesce a creare il PNG (' + e.message + '). Prova con Chrome o Firefox aggiornati.', false); });
   }
@@ -206,7 +206,7 @@
   bottoneCopia.addEventListener('click', function () {
     uscita.select();
     (navigator.clipboard ? navigator.clipboard.writeText(uscita.value) : Promise.reject())
-      .then(function () { esito(info, '✓ Copiato. Apps Script → ⚙️ Impostazioni progetto → Proprietà script → FIRMA_PNG.', true); })
+      .then(function () { esito(info, 'Copiato. Apps Script → Impostazioni progetto → Proprietà script → FIRMA_PNG.', true); })
       .catch(function () { document.execCommand('copy'); });
   });
 

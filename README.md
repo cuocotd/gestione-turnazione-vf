@@ -1,7 +1,46 @@
+<div align="center">
+
 # Gestione turnazione VF
 
-Strumenti gratuiti per gestire i turni di una squadra dei Vigili del Fuoco con **Google Fogli** e **Telegram**.
-Questa pagina è tutta la documentazione: leggila dall'inizio se è la prima volta.
+**Turni, listone e ferie di una squadra dei Vigili del Fuoco, con Google Fogli e Telegram.**<br>
+Gratis, senza server da gestire, per qualunque turno e sede.
+
+[Installazione passo per passo](https://telegram-ferie-mini-app.pages.dev/installa/) ·
+[Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/) ·
+[Documentazione](#1-cosè)
+
+![Google Apps Script](https://img.shields.io/badge/Google_Apps_Script-18181b?style=flat-square&logo=googleappsscript&logoColor=white)
+![Telegram](https://img.shields.io/badge/Telegram_Bot-18181b?style=flat-square&logo=telegram&logoColor=white)
+![Cloudflare Pages](https://img.shields.io/badge/Cloudflare_Pages-18181b?style=flat-square&logo=cloudflarepages&logoColor=white)
+![Costo](https://img.shields.io/badge/costo-0_%E2%82%AC-18181b?style=flat-square)
+
+</div>
+
+```mermaid
+flowchart LR
+    F["File Google<br/>turni, personale, ferie"]
+    S["Apps Script<br/>il codice nel file"]
+    B["Bot Telegram"]
+    C["Canale della squadra<br/>listone, lavori, avvisi"]
+    M["Pagina ferie<br/>calendario sul telefono"]
+    F <--> S
+    S <--> B
+    B --> C
+    B --> M
+    M -- "un tocco = una ferie" --> S
+    classDef base fill:#ffffff,stroke:#e4e4e7,color:#09090b
+    classDef forte fill:#18181b,stroke:#18181b,color:#fafafa
+    class S,B,C,M base
+    class F forte
+```
+
+| Sei... | Parti da qui |
+|---|---|
+| Nella squadra e devi solo usarlo | [Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/): canale, registrazione al bot, ferie |
+| Admin del turno | [Uso di tutti i giorni](#6-uso-di-tutti-i-giorni): comandi `/invia`, `/listone`, `/controllo`, `/prova` |
+| Chi lo installa in un altro turno o sede | [Installazione](https://telegram-ferie-mini-app.pages.dev/installa/), poi [capitolo 4](#4-installazione-passo-per-passo) |
+
+---
 
 **Indice**
 
@@ -32,22 +71,22 @@ Questa pagina è tutta la documentazione: leggila dall'inizio se è la prima vol
 
 ```mermaid
 flowchart LR
-    subgraph TG["📱 Telegram"]
+    subgraph TG["Telegram"]
         CAN["Canale della squadra"]
         BOT["Bot del turno"]
     end
-    subgraph GOOGLE["🟩 Google, account della squadra"]
+    subgraph GOOGLE["Google, account della squadra"]
         AS["Apps Script<br/>Codice · Anni · Ferie"]
         FO[("File del turno<br/>Servizio, Listone, Ferie…")]
         AR[("Archivio dell'anno")]
     end
-    subgraph CF["☁️ Cloudflare Pages"]
+    subgraph CF["Cloudflare Pages"]
         PAG["Pagina ferie<br/>(statica, senza dati)"]
         API["Strato veloce /api<br/>(facoltativo)"]
     end
     AS -- "listone, avvisi, promemoria" --> CAN
     BOT <-- "webhook: comandi e bottoni" --> AS
-    BOT -- "📅 Apri il calendario" --> PAG
+    BOT -- "Apri il calendario" --> PAG
     PAG -- "legge e scrive le ferie" --> API
     API -- "in sottofondo" --> AS
     PAG -. "se /api non c'è" .-> AS
@@ -107,7 +146,7 @@ flowchart TD
     E --> F{"Log, Tipo = Controllo:<br/>tutto OK?"}
     F -- "no" --> G["Correggi quello che dice la riga<br/>(capitolo 10)"] --> E
     F -- "sì" --> H["4.4 /start al bot, Admin,<br/>pubblicaRegistrazione"]
-    H --> I(["✅ La squadra si collega"])
+    H --> I(["La squadra si collega"])
 ```
 
 ### 4.1 Il file Google
@@ -148,7 +187,7 @@ flowchart TD
 ### 4.3 Lo script
 
 1. Nel file: **Estensioni → Apps Script**. Sostituisci il contenuto di `Codice`, `Anni` e `Ferie` con i file della cartella [`apps-script/`](apps-script). Cancella ogni altro file del progetto.
-2. ⚙️ **Impostazioni progetto**: fuso orario `Europe/Rome`. Poi **Proprietà script → Aggiungi**:
+2. **Impostazioni progetto** (ingranaggio): fuso orario `Europe/Rome`. Poi **Proprietà script → Aggiungi**:
 
    | Proprietà | Valore |
    |---|---|
@@ -196,17 +235,17 @@ Il percorso è libero: minuscole, numeri e trattini. La pagina di installazione 
 flowchart LR
     G1["1-5 gennaio"] -- "si compila" --> M3["marzo"]
     F1["1-5 febbraio"] -- "si compila" --> M4["aprile"]
-    X["dal 6 del mese"] -- "compilazione chiusa,<br/>il bot ricorda la prossima apertura" --> Y["🔒"]
+    X["dal 6 del mese"] -- "compilazione chiusa,<br/>il bot ricorda la prossima apertura" --> Y["chiusa"]
 ```
 
 Prova: nella [pagina di installazione](https://telegram-ferie-mini-app.pages.dev/installa/) premi **Prova il collegamento**. Poi scrivi `/ferie` al bot e apri il calendario.
 
 **Come si usa:**
 - Si tocca un turno e compare subito `L`. Un altro tocco la toglie. Le modifiche si salvano da sole.
-- Sotto il titolo una riga dice sempre cosa succede: "Salvo…", "Salvato ✓ · lo scrivo nel foglio…", "Tutto salvato nel foglio ✓". Mentre la pagina lavora c'è una barra blu in alto.
+- Sotto il titolo una riga dice sempre cosa succede: "Salvo…", "Salvato · lo scrivo nel foglio…", "Tutto salvato nel foglio". Mentre la pagina lavora c'è una barra sottile in alto.
 - I turni non ancora salvati hanno il bordo tratteggiato. Se la rete o Google non rispondono, le modifiche **restano sul telefono** e la pagina riprova da sola (anche dopo averla chiusa e riaperta). "Riprova ora" la fa ripartire subito.
 - I turni con altri codici (salto, rinforzi…) sono grigi con il lucchetto: si cambiano solo nel foglio.
-- In fondo c'è **Salva e chiudi**: aspetta che le modifiche siano salvate e chiude il calendario. Se è tutto salvato dice **Fatto ✓ Chiudi**.
+- In fondo c'è **Salva e chiudi**: aspetta che le modifiche siano salvate e chiude il calendario. Se è tutto salvato dice **Fatto, chiudi**.
 - Le modifiche fatte a mano nel foglio arrivano da sole: la pagina rilegge il foglio ogni volta che si apre o si torna su Telegram.
 
 ### 5.1 Strato veloce (facoltativo)
@@ -224,12 +263,12 @@ sequenceDiagram
     P->>PAG: tocca un turno
     PAG-->>P: L subito sullo schermo, "Salvo…"
     PAG->>API: imposta (tocchi raggruppati)
-    API-->>PAG: ok in ~0,1 s, "Salvato ✓ · lo scrivo nel foglio…"
+    API-->>PAG: ok in ~0,1 s, "Salvato · lo scrivo nel foglio…"
     API->>AS: stessi tocchi, in sottofondo
     AS->>F: scrive solo le celle che cambiano
     AS-->>API: stato vero del mese
     PAG->>API: dopo qualche secondo: com'è adesso?
-    API-->>PAG: "Tutto salvato nel foglio ✓"
+    API-->>PAG: "Tutto salvato nel foglio"
     Note over AS,P: se il foglio rifiuta un turno, la pagina si corregge<br/>e il bot scrive alla persona in chat
 ```
 
@@ -283,7 +322,7 @@ flowchart LR
 ```
 
 1. File Google → **Estensioni → Apps Script**. Per ogni file cambiato: seleziona tutto, cancella, incolla il nuovo (da GitHub: apri il file → **Copy raw file**).
-2. **Esegui il deployment → Gestisci deployment → ✏️ → Versione: Nuova versione → Esegui il deployment**. L'URL resta lo stesso.
+2. **Esegui il deployment → Gestisci deployment → Modifica → Versione: Nuova versione → Esegui il deployment**. L'URL resta lo stesso.
 3. Esegui `aggiornaTurnoD` e guarda il Log.
 
 Il bot e la pagina ferie usano **solo la versione pubblicata**: senza il passo 2 le modifiche non valgono.
@@ -307,16 +346,16 @@ Il bot e la pagina ferie usano **solo la versione pubblicata**: senza il passo 2
 ```mermaid
 flowchart TD
     A["Richiesta dalla pagina"] --> B{"Firma del link<br/>o dati Telegram validi?"}
-    B -- "no" --> X1["❌ Apri il calendario dal bot"]
+    B -- "no" --> X1["Apri il calendario dal bot"]
     B -- "sì" --> C{"Iscritto al canale?"}
-    C -- "no" --> X2["❌ Iscriviti al canale"]
+    C -- "no" --> X2["Iscriviti al canale"]
     C -- "sì" --> D{"Telegram collegato<br/>a un nome?"}
-    D -- "no" --> X3["❌ Scrivi /start al bot"]
+    D -- "no" --> X3["Scrivi /start al bot"]
     D -- "sì" --> E{"Mese aperto?"}
-    E -- "no" --> X4["🔒 Compilazione chiusa"]
+    E -- "no" --> X4["Compilazione chiusa"]
     E -- "sì" --> F{"Cella vuota o<br/>con il codice ferie?"}
-    F -- "no" --> X5["🔒 Si cambia solo nel foglio"]
-    F -- "sì" --> OK(["✅ Scritto nel foglio, riga del proprio nome"])
+    F -- "no" --> X5["Si cambia solo nel foglio"]
+    F -- "sì" --> OK(["Scritto nel foglio, riga del proprio nome"])
 ```
 
 ## 9. Avere una propria copia del sito (facoltativo)
