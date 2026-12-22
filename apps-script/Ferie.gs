@@ -1,8 +1,8 @@
 /**
  * FERIE SU TELEGRAM - ognuno, in chat privata con il bot, scrive /ferie e tocca i propri turni.
  *
- * Regole (Impostazioni, sezione FERIE SU TELEGRAM, intervallo con nome FerieRegole): dal giorno 1 al 5 di ogni mese si compila il mese di due mesi dopo
- * (a novembre: gennaio). Ogni diurno e ogni notturno e un turno (il notturno sta nel giorno in cui inizia).
+ * Regole (Impostazioni, sezione FERIE SU TELEGRAM, intervallo con nome FerieRegole): dal giorno Apertura al giorno Chiusura di ogni mese si compila il mese
+ * "Mesi avanti" dopo (es. 1, 1, 10: dal 1 al 10 di gennaio si compila febbraio). Ogni diurno e ogni notturno e un turno (il notturno sta nel giorno in cui inizia).
  * Un tocco scrive il codice L nel foglio Servizio, un altro tocco lo toglie. Nessun limite: chi controlla
  * parla con le persone e corregge a mano. Salti (SP) e altri codici gia nel foglio non si toccano da qui.
  * Ogni modifica viene annotata nel foglio "Log" (tipo "Ferie").
@@ -185,16 +185,13 @@ function menuFerie_(menu) {
     .addItem('Ferie: prepara i fogli (prima volta)', 'preparaFerie')
     .addItem('Ferie: attiva il bot immediato (webhook)', 'impostaWebhook')
     .addItem('Ferie: aggiungi un ID Telegram a mano', 'aggiungiIdTelegram')
-    .addItem('Ferie: pubblica nel canale il bottone di registrazione', 'pubblicaRegistrazione')
-    .addItem('Ferie: prova l\'avviso nel canale', 'provaAvvisoFerie')
-    .addItem('Ferie: prova i promemoria di chiusura (3 messaggi nel canale)', 'provaPromemoriaFerie')
-    .addItem('Ferie: dal mese prossimo compila dal 1 al 10 il mese dopo', 'programmaFerieDal1al10')
-    .addItem('Ferie: annulla il cambio di regole programmato', 'annullaCambioRegoleFerie')
-    .addItem('Ferie: apri la compilazione per 2 ore (prova)', 'apriFeriePerProva')
-    .addItem('Ferie: chiudi la prova', 'chiudiProvaFerie');
+    .addItem('Ferie: pubblica nel canale il bottone di registrazione', 'pubblicaRegistrazione');
+  // in produzione niente prove dal menu (scrivono nel canale pubblico o aprono le ferie fuori dai giorni):
+  // provaAvvisoFerie, provaPromemoriaFerie, apriFeriePerProva / chiudiProvaFerie, programmaFerieDal1al10 /
+  // annullaCambioRegoleFerie restano eseguibili dall'editor di Apps Script.
 }
 
-/** Da menu: per provare il bot e la Mini App fuori dai giorni 1-5. Vale per tutti, per 2 ore. */
+/** Dall'editor: per provare il bot e la Mini App fuori dai giorni di compilazione. Vale per tutti, per 2 ore. */
 function apriFeriePerProva() {
   PropertiesService.getScriptProperties().setProperty('FERIE_PROVA_FINO', String(Date.now() + 2 * 3600000));
   try { SpreadsheetApp.getActive().toast('Compilazione ferie aperta per 2 ore (prova). Le L messe sono vere: toglile se non servono.', nomeTurno_(), 10); } catch (e) {}
@@ -219,7 +216,7 @@ function tg_(metodo, dati) {
 
 /**
  * Da eseguire nell'editor se il bot non risponde. Scrive nel Log (tipo "Bot"):
- * lo stato del webhook ADESSO (ultimo errore di Telegram), e poi prova a rispondere a /ferie e /prova come se
+ * lo stato del webhook ADESSO (ultimo errore di Telegram), e poi prova a rispondere a /ferie come se
  * li avessi scritti tu (con il codice dell'editor): se qui arrivano i messaggi ma dal telefono no,
  * il problema e la versione pubblicata dell'app web.
  */

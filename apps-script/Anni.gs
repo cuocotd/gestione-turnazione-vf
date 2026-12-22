@@ -510,7 +510,7 @@ function avvisaAltriAdmin_(u, testoHtml) {
 
 /**
  * Colonna "Admin" accanto alla tabella Telegram (Impostazioni), con le caselle da spuntare.
- * La prima volta spunta chi c'era in ADMIN_CHAT. Poi ai comandi del bot degli admin aggiunge /listone, /controllo, /prova.
+ * La prima volta spunta chi c'era in ADMIN_CHAT. Poi ai comandi del bot degli admin aggiunge /invia, /listone, /controllo.
  */
 /** Stile delle intestazioni, uguale a Personale e Codici: rosso scuro, testo bianco in grassetto. */
 function intestazione_(r) {
@@ -533,20 +533,19 @@ function preparaAdmin_() {
   comandiAdmin_();
 }
 
-/** Nel menu dei comandi del bot, nella chat di ogni admin: anche /invia, /listone, /controllo, /prova. */
+/** Nel menu dei comandi del bot, nella chat di ogni admin: anche /invia, /listone, /controllo. */
 function comandiAdmin_() {
   admin_().forEach(id => tg_('setMyCommands', { scope: { type: 'chat', chat_id: Number(id) }, commands: [
     { command: 'ferie', description: 'Scegli i turni di ferie' },
     { command: 'invia', description: 'Admin: invia listone, ferie, buoni pasto o quota mensa' },
     { command: 'listone', description: 'Admin: invia ora il listone nel canale' },
     { command: 'controllo', description: 'Admin: controllo completo' },
-    { command: 'prova', description: 'Admin: apri la compilazione ferie per 2 ore' },
   ] }));
 }
 
 /** Comandi degli admin in chat privata. true se il messaggio era un comando admin. */
 function comandoAdmin_(m) {
-  const cmd = (String(m.text || '').match(/^\/(invia|listone|controllo|prova)\b/i) || [])[1];
+  const cmd = (String(m.text || '').match(/^\/(invia|listone|controllo)\b/i) || [])[1];
   if (!cmd) return false;
   const chat = m.chat.id;
   if (!eAdmin_(m.from.id)) { tg_('sendMessage', { chat_id: chat, text: 'Comando riservato agli admin.' }); return true; }
@@ -559,17 +558,13 @@ function comandoAdmin_(m) {
     catch (err) { esito = '❌ Non inviato: ' + err; }
     telegram_(chat, esc_(esito), false);
     avvisaAltriAdmin_(m.from, 'ha usato /listone: ' + esc_(esito.replace(/^\S+ /, '')));
-  } else if (c === 'controllo') {
+  } else {
     const r = controlli_();
     scriviControllo_(r);
     const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
     telegram_(chat, male.length
       ? '🩺 <b>' + male.length + ' punti da guardare</b>\n' + male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(String(x[2]).slice(0, 300))).join('\n')
       : '🩺 Tutto a posto (' + r.length + ' controlli).', false);
-  } else {
-    apriFeriePerProva();
-    telegram_(chat, '🧪 Compilazione ferie aperta per 2 ore (per tutti). Scrivi /ferie per il calendario. Le L messe sono vere.', false);
-    avvisaAltriAdmin_(m.from, 'ha usato /prova: compilazione ferie aperta per 2 ore, per tutti.');
   }
   return true;
 }
@@ -815,7 +810,7 @@ function convertiInFileContinuo() {
   imp.getRange('C4').setValue('Anno in corso (automatico). Ogni foglio Servizio ha il suo anno in B1.');
 
   // 7. stato degli invii, prima di togliere mesi (cosi non partono messaggi "aggiornato" finti)
-  if (!p.getProperty('IMPRONTA_FERIE_MESI')) p.setProperty('IMPRONTA_FERIE_MESI', JSON.stringify(improntaFerie_()));
+  if (!p.getProperty('IMPRONTA_FERIE_L')) p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(improntaFerie_()));
   const vecchiRinf = p.getProperty('ELENCO_RINFORZI');
   if (vecchiRinf && !p.getProperty('ELENCO_RINFORZI_' + annoFile)) p.setProperty('ELENCO_RINFORZI_' + annoFile, vecchiRinf);
 
@@ -823,7 +818,7 @@ function convertiInFileContinuo() {
   SpreadsheetApp.flush();
   aggiornaMesi_(new Date(), false);
   SpreadsheetApp.flush();
-  p.setProperty('IMPRONTA_FERIE_MESI', JSON.stringify(improntaFerie_()));
+  p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(improntaFerie_()));
   p.setProperty('ELENCO_RINFORZI_' + new Date().getFullYear(), JSON.stringify(elencoRinforzi_()));
 
   // 9. nomi dei fogli con l'anno e formule che li cercano
@@ -920,7 +915,7 @@ function formuleNomiFogli_(ss) {
   if (rinf) {
     const f = rinf.getRange('BA4').getFormula(), coda = ';LAMBDA(a;s;VSTACK(a;f(s))))))';
     if (f.indexOf('IFERROR(REDUCE(') < 0 && f.slice(-coda.length) === coda)
-      rinf.getRange('BA4').setFormula(f.replace('REDUCE(VSTACK(', 'IFERROR(REDUCE(VSTACK(').slice(0, -2) + ';""))');
+      rinf.getRange('BA4').setFormula(f.replace('REDUCE(VSTACK(', 'IFERROR(REDUCE(VSTACK(').slice(0, -2) + ';"")))');   // IFERROR, poi LET e ARRAYFORMULA
   }
 }
 
@@ -948,6 +943,8 @@ function aggiornaTurnoD() {
   rinominaArchivi_();
   aggiornaMesi_(new Date(), false);
   try { allineaFogliServizio(); } catch (err) { console.error('Dimensioni: ' + err); }
+  // punto di partenza dei controlli di fine turno: le ferie di adesso (cosi il primo fine turno vede le L messe da qui in poi)
+  try { if (!p.getProperty('IMPRONTA_FERIE_L')) p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(improntaFerie_())); } catch (err) { console.error('Impronta ferie: ' + err); }
   p.setProperty('GIORNO_UNO', Utilities.formatDate(new Date(), TZ, 'yyyy-MM'));
   // il turno appena finito (se c'e) l'ha gia gestito la versione di prima: niente doppioni nel canale
   const fin = turnoFinito_(new Date());

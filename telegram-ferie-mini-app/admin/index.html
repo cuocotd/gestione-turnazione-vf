@@ -23,7 +23,7 @@
       <p class="sotto">Il bot fa quasi tutto da solo. Da admin ricevi gli avvisi in privato e hai qualche comando in più per inviare a mano, controllare e provare.</p>
       <div class="tre">
         <a href="#diventa"><div class="n">1</div><b>Diventa admin</b><small>Una spunta nel foglio</small></a>
-        <a href="#comandi"><div class="n">2</div><b>I comandi</b><small>/invia, /listone, /controllo, /prova</small></a>
+        <a href="#comandi"><div class="n">2</div><b>I comandi</b><small>/invia, /listone, /controllo</small></a>
         <a href="#avvisi"><div class="n">3</div><b>Gli avvisi</b><small>Cosa ti scrive il bot e cosa fare</small></a>
       </div>
     </section>
@@ -35,7 +35,7 @@
         <li>Registrati al bot come tutti (messaggio fissato nel canale, poi il tuo nome).</li>
         <li>Nel file Google apri <b>Impostazioni</b>, tabella <b>Telegram</b>, e spunta la casella <b>Admin</b> accanto al tuo nome.</li>
         <li>In <b>Estensioni → Apps Script</b> esegui <code>aggiornaTurnoD</code>.<br><small>Serve solo a mostrarti i comandi admin nel menu del bot. Gli avvisi arrivano già dalla spunta.</small></li>
-        <li>Nella chat del bot tocca il menu dei comandi: ora vedi anche <b class="bottone">/invia</b> <b class="bottone">/listone</b> <b class="bottone">/controllo</b> <b class="bottone">/prova</b>.</li>
+        <li>Nella chat del bot tocca il menu dei comandi: ora vedi anche <b class="bottone">/invia</b> <b class="bottone">/listone</b> <b class="bottone">/controllo</b>.</li>
       </ol>
       <p class="nota">Per togliere un admin basta togliere la spunta. Gli admin possono essere più di uno: gli avvisi arrivano a tutti.</p>
     </section>
@@ -47,7 +47,6 @@
         <div><code>/invia</code><span><b>Invii a mano</b>Listone, ferie al CT, buoni pasto al CD, quota mensa. Chiede conferma e poi dice com'è andata.</span></div>
         <div><code>/listone</code><span><b>Listone subito</b>Manda nel canale il listone del prossimo turno, senza conferma.</span></div>
         <div><code>/controllo</code><span><b>Controllo completo</b>Controlla file, orari, bot, pagina ferie ed email. Risponde con i punti da guardare.</span></div>
-        <div><code>/prova</code><span><b>Ferie aperte per 2 ore</b>Per provare il calendario quando la compilazione è chiusa. Le L che metti sono vere.</span></div>
         <div><code>/ferie</code><span><b>Le tue ferie</b>Come per tutti: riepilogo e bottone del calendario.</span></div>
         <div><code>/nota testo</code><span><b>Nota per il prossimo turno</b>Nel canale o nel gruppo. Esce nel listone, o a inizio turno se il listone è già partito.</span></div>
       </div>
@@ -117,8 +116,8 @@
       <p class="quando">Persone che arrivano, cambiano o vanno via.</p>
       <details class="domanda"><summary>Arriva una persona nuova</summary><p>Aggiungila in <b>Personale</b> e nella tabella <b>Telegram</b> di Impostazioni, senza ID. Poi si registra dal messaggio fissato nel canale e tu approvi la richiesta.</p></details>
       <details class="domanda"><summary>Mi arriva "Richiesta di registrazione"</summary><p>Qualcuno ha scritto il suo cognome al bot e ha scelto un nome. Tocca <b>Approva</b> solo se il nome su Telegram è davvero quella persona, altrimenti <b>Rifiuta</b>. Il canale è pubblico: senza la tua conferma nessuno può collegarsi a un nome. La richiesta arriva a tutti gli admin; basta che risponda uno: la richiesta si chiude per tutti, con scritto chi l'ha approvata o rifiutata.</p></details>
-      <details class="domanda"><summary>Mi arriva "<i>Nome</i> ha usato /invia"</summary><p>Quando un admin usa <code>/invia</code>, <code>/listone</code> o <code>/prova</code>, gli altri admin ricevono un resoconto con chi ha fatto cosa e com'è andata. Così nessuno rimanda la stessa cosa due volte.</p></details>
-      <details class="domanda"><summary>Cambiare i giorni della compilazione ferie</summary><p>In Impostazioni, Ferie su Telegram: Apertura, Chiusura e Mesi avanti. Per passare dal mese prossimo a "dal 1 al 10, per il mese dopo" senza toccare il mese in corso: menu Turno D, <b>Ferie: dal mese prossimo compila dal 1 al 10 il mese dopo</b>. Il pallino giallo nella pagina ferie parte da "Avviso dal numero di assenti" (5).</p></details>
+      <details class="domanda"><summary>Mi arriva "<i>Nome</i> ha usato /invia"</summary><p>Quando un admin usa <code>/invia</code>, <code>/listone</code>, gli altri admin ricevono un resoconto con chi ha fatto cosa e com'è andata. Così nessuno rimanda la stessa cosa due volte.</p></details>
+      <details class="domanda"><summary>Cambiare i giorni della compilazione ferie</summary><p>In Impostazioni, Ferie su Telegram: Apertura, Chiusura e Mesi avanti. Adesso: dal 1 al 10 di ogni mese si compila il mese dopo (Mesi avanti 1, Apertura 1, Chiusura 10). Il pallino giallo nella pagina ferie parte da "Avviso dal numero di assenti" (5).</p></details>
       <details class="domanda"><summary>Qualcuno ha scelto il nome sbagliato</summary><p>In Impostazioni, tabella Telegram, cancella l'ID in quella riga. La persona si registra di nuovo e sceglie il nome giusto.</p></details>
       <details class="domanda"><summary>Il messaggio "Registrati al bot" non c'è più nel canale</summary><p>In Apps Script esegui <code>pubblicaRegistrazione</code> e fissa in alto il nuovo messaggio.</p></details>
       <details class="domanda"><summary>Una persona va via</summary><p>Toglila dal canale e cancella il suo ID nella tabella Telegram. Da Personale sparisce da sola il 1 gennaio, così l'anno resta completo.</p></details>
@@ -154,7 +153,7 @@
       <details class="domanda"><summary>Qualcuno non trova il suo nome per registrarsi</summary><p>Deve essere in Personale e nella tabella Telegram di Impostazioni, senza un ID già scritto.</p></details>
       <details class="domanda"><summary>I giorni D e N sono sbagliati</summary><p>Correggi Sfasamento ciclo e Data di riferimento in Impostazioni.</p></details>
       <details class="domanda"><summary>La pagina ferie è lenta</summary><p><code>/controllo</code> dice se lo strato veloce è attivo e, se non lo è, cosa manca.</p></details>
-      <p class="nota">Documentazione completa nel README del repository. Per installare in un altro turno o sede c'è la <a href="/installa/">pagina di installazione</a>. Per la squadra c'è la <a href="/guida/">guida per la squadra</a>.</p>
+      <p class="nota">Documentazione completa nel README del repository. Per installare in un altro turno o sede c'è la <a href="/installa/">pagina di installazione</a>. Per la squadra c'è la <a href="/guida/">guida per la squadra</a>. Tutte le regole del sistema, da verificare una per una, sono nella pagina <a href="/regole/">Regole</a>.</p>
     </section>
 
     <p class="piede">Gestione turnazione VF · guida per gli admin</p>

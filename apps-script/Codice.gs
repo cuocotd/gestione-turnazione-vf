@@ -40,12 +40,9 @@ function onOpen() {
     .addSeparator()
     .addItem('Codici fuori ruolo: avviso invece di blocco', 'consentiCodiciFuoriRuolo')
     .addItem('Nascondi righe vuote (Servizio, Buoni Pasto, Ferie)', 'aggiornaRigheBuoni')
-    .addItem('Prova invio ferie su Telegram (immagine)', 'provaInvioFerie')
     .addItem('Prova messaggio lavori di oggi', 'lavoriMattino')
     .addItem('Formatta i fogli Servizio (colori e larghezze)', 'formattaServizio')
     .addItem('Allinea larghezze e altezze dei fogli Servizio al mese corrente', 'allineaFogliServizio')
-    .addItem('Prova invio buoni pasto del mese scorso (Telegram)', 'provaBuoniMensili')
-    .addItem('Prova email buoni pasto al Capo distaccamento', 'provaEmailBuoni')
     .addSeparator()
     .addItem('Mesi: sistema ora (blocca, archivia, aggiunge i mesi)', 'sistemaMesiOra')
     .addItem('Controllo completo (foglio "Log")', 'verificaTutto');
@@ -231,8 +228,7 @@ function fineTurno_() {
   if (!finito) return;
   const p = PropertiesService.getScriptProperties();
   if (p.getProperty('FINE_TURNO') === finito.chiave) return;
-  // primissima volta con questo codice: il turno appena finito l'ha gia gestito la versione di prima
-  if (p.getProperty('FINE_TURNO') === null) { p.setProperty('FINE_TURNO', finito.chiave); return; }
+  // (prima qui la primissima volta si saltava il turno appena finito: ora il punto di partenza lo salva aggiornaTurnoD)
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(2000)) return;   // un altro controllo lo sta gia facendo
   try {
@@ -736,28 +732,30 @@ function inviaFerie_(mesi, motivo, email, telegram) {
 }
 
 /**
- * Impronta delle ferie, mese per mese: { "2027-01": "...", ... }. Cambia solo se cambia un codice ferie o un nome.
- * Mese per mese, cosi quando un mese esce dal file (o ne arriva uno nuovo, vuoto) non sembra un cambiamento.
+ * Impronta delle ferie, mese per mese: { "2027-01": "...", ... }. Conta solo il codice ferie (L) nelle celle
+ * delle persone: cambia solo se qualcuno mette o toglie una L. Ordinata, cosi spostare una riga non e un cambiamento.
+ * (Proprieta IMPRONTA_FERIE_L: con il formato nuovo la prima volta si salva e basta, senza inviare.)
  */
 function improntaFerie_() {
-  const ss = SpreadsheetApp.getActive();
-  const ferie = {};
-  ss.getSheetByName('Codici').getRange('A2:G60').getValues()
-    .forEach(r => { if (r[0] !== '' && r[6] === true) ferie[String(r[0]).trim()] = true; });
+  const codice = regole_().codice || 'L';
   const out = {};
   mesiAperti_().forEach(x => {
     const parti = [];
-    x.sh.getRange('A8:AH40').getDisplayValues()
-      .forEach(r => r.slice(3).forEach((c, j) => { if (ferie[String(c).trim()]) parti.push(j + r[2] + c); }));
+    x.sh.getRange('A8:AH40').getDisplayValues().forEach(r => {
+      const nome = String(r[2]).trim();
+      if (!nome || nome === '0') return;
+      r.slice(3).forEach((c, j) => { if (String(c).trim() === codice) parti.push(nome + '|' + j); });
+    });
+    parti.sort();
     out[etichettaMese_(x.anno, x.mese)] = parti.length ? Utilities.base64Encode(Utilities.computeDigest(
-      Utilities.DigestAlgorithm.MD5, parti.join('|'), Utilities.Charset.UTF_8)) : '';
+      Utilities.DigestAlgorithm.MD5, parti.join('#'), Utilities.Charset.UTF_8)) : '';
   });
   return out;
 }
 
 /**
- * A fine turno: se il programma ferie e cambiato dall'ultimo controllo, invia il PDF
- * (mese corrente e successivo) su Telegram e per email al CT.
+ * A fine turno: se qualcuno ha messo o tolto una L nel mese corrente o (dal 16) nel successivo, invia il PDF
+ * solo dei mesi cambiati (Telegram nel canale ed email al CT). Le L dei mesi piu avanti non mandano nulla.
  * Se "fineDiurno" e l'ultimo diurno prima del 16, invia comunque al CT il mese successivo.
  */
 function controlloFerie_(fineDiurno) {
@@ -769,20 +767,25 @@ function controlloFerie_(fineDiurno) {
   const mesi = [questo]; if (ceDopo) mesi.push(prossimo);
   const nuova = improntaFerie_();
   let vecchia = null;
-  try { vecchia = JSON.parse(p.getProperty('IMPRONTA_FERIE_MESI') || 'null'); } catch (err) {}
-  // cambiato: un mese che c'era ed e diverso, o un mese nuovo che ha gia delle ferie
-  const cambiato = vecchia !== null && Object.keys(nuova).some(k => (k in vecchia) ? vecchia[k] !== nuova[k] : nuova[k] !== '');
+  try { vecchia = JSON.parse(p.getProperty('IMPRONTA_FERIE_L') || 'null'); } catch (err) {}
+  // cambiati: solo mese corrente e successivo, se c'erano gia nell'impronta e sono diversi
+  // il mese successivo solo dal 16: prima lo manda l'invio mensile (ultimo diurno prima del 16)
+  const cambiati = vecchia === null ? [] : mesi.filter(x => {
+    if (x === prossimo && oggi.getDate() <= 15) return false;
+    const k = etichettaMese_(x.anno, x.mese);
+    return (k in vecchia) ? vecchia[k] !== nuova[k] : nuova[k] !== '';
+  });
   let ultimoPrima16 = false;
   if (fineDiurno && oggi.getDate() < 16 && ceDopo) {
-    const prossimo = new Date(oggi.getTime() + 4 * 86400000);
-    ultimoPrima16 = prossimo.getMonth() !== m || prossimo.getDate() >= 16;
+    const fra4 = new Date(oggi.getTime() + 4 * 86400000);
+    ultimoPrima16 = fra4.getMonth() !== m || fra4.getDate() >= 16;
   }
-  if (cambiato) {
-    inviaFerie_(mesi, 'aggiornato', true, true);
+  if (cambiati.length) {
+    inviaFerie_(cambiati, 'aggiornato', true, true);
   } else if (ultimoPrima16) {
     inviaFerie_([prossimo], 'invio mensile', true, false);
   }
-  p.setProperty('IMPRONTA_FERIE_MESI', JSON.stringify(nuova));
+  p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(nuova));
 }
 
 /* ---------- Rinforzi: resoconto su Telegram se cambiato ---------- */

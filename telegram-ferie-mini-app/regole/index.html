@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regole del sistema · Gestione turnazione VF</title>
+<meta name="description" content="Tutte le regole del sistema turni, ferie, listone e bot, raggruppate per tema, con filtri e spunte per verificarle.">
+<link rel="stylesheet" href="/sito.css">
+<link rel="stylesheet" href="/regole/regole.css">
+</head>
+<body>
+<header class="testata">
+  <div class="dentro">
+    <a class="marchio" href="#inizio"><span class="logo">VF</span> Regole del sistema</a>
+    <div class="avanzamento"><div class="barra"><div class="pieno" id="barra-verifica"></div></div><span class="meta" id="conteggio"></span></div>
+    <nav><a href="/guida/">Squadra</a><a href="/admin/">Admin</a></nav>
+  </div>
+</header>
+
+<div class="pagina sola larga">
+  <main>
+    <section class="apertura" id="inizio">
+      <h1>Tutte le regole, una per una</h1>
+      <p class="sotto">Ogni regola che il sistema segue, presa dal codice e dalle formule del foglio. Spunta <b>Verificata</b> quando l'hai controllata: le spunte restano su questo dispositivo.</p>
+    </section>
+
+    <section class="filtri" aria-label="Filtri">
+      <div class="riga-filtri">
+        <input type="search" id="cerca" placeholder="Cerca: listone, L, 08:05, buoni..." autocomplete="off">
+        <select id="ordina" aria-label="Ordina">
+          <option value="tema">Per tema</option>
+          <option value="id">Per codice (ID)</option>
+          <option value="tipo">Per tipo</option>
+          <option value="quando">Per orario</option>
+          <option value="titolo">Per titolo (A-Z)</option>
+          <option value="stato">Da verificare prima</option>
+        </select>
+      </div>
+      <div class="gruppo-chip" id="chip-temi" aria-label="Temi"></div>
+      <div class="gruppo-chip" id="chip-tipi" aria-label="Tipi"></div>
+      <div class="riga-filtri piccola">
+        <label class="interruttore"><input type="checkbox" id="solo-dubbi"> Solo "Da verificare"</label>
+        <label class="interruttore"><input type="checkbox" id="nascondi-fatte"> Nascondi le verificate</label>
+        <button type="button" class="secondario" id="azzera">Togli tutte le spunte</button>
+      </div>
+      <p class="meta" id="risultati"></p>
+    </section>
+
+    <div id="elenco"></div>
+
+    <p class="piede">Gestione turnazione VF · regole del sistema · la stessa lista è nel repository, file REGOLE.md</p>
+  </main>
+</div>
+<script src="/regole/regole-dati.js"></script>
+<script src="/regole/regole.js"></script>
+</body>
+</html>

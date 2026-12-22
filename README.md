@@ -8,6 +8,7 @@ Gratis, senza server da gestire, per qualunque turno e sede.
 [Installazione passo per passo](https://telegram-ferie-mini-app.pages.dev/installa/) ·
 [Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/) ·
 [Guida per gli admin](https://telegram-ferie-mini-app.pages.dev/admin/) ·
+[Regole del sistema](https://telegram-ferie-mini-app.pages.dev/regole/) ·
 [Documentazione](#1-cosè)
 
 ![Google Apps Script](https://img.shields.io/badge/Google_Apps_Script-18181b?style=flat-square&logo=googleappsscript&logoColor=white)
@@ -39,6 +40,7 @@ flowchart LR
 |---|---|
 | Nella squadra e devi solo usarlo | [Guida per la squadra](https://telegram-ferie-mini-app.pages.dev/guida/): canale, registrazione al bot, ferie |
 | Admin del turno | [Guida per gli admin](https://telegram-ferie-mini-app.pages.dev/admin/): comandi, invii a mano, avvisi, orari, squadra |
+| Chi vuole controllare come funziona | [Regole del sistema](https://telegram-ferie-mini-app.pages.dev/regole/) (anche in [REGOLE.md](REGOLE.md)): ogni regola per tema, con filtri e spunte |
 | Chi lo installa in un altro turno o sede | [Installazione](https://telegram-ferie-mini-app.pages.dev/installa/), poi [capitolo 4](#4-installazione-passo-per-passo) |
 
 ---
@@ -310,8 +312,8 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
   - `/invia`: menu con i tasti per inviare a mano, con conferma prima e resoconto dopo (Rinvia / Chiudi):
     listone del prossimo turno nel canale, ferie al CT per email, buoni pasto al CD per email, quota mensa nel canale;
   - `/listone`: invia ora il listone;
-  - `/controllo`: controllo completo;
-  - `/prova`: apre la compilazione ferie per 2 ore, per provare. Le L messe sono vere.
+  - `/controllo`: controllo completo.
+  Per provare il calendario fuori dai giorni di compilazione (solo prima di andare in produzione): esegui `apriFeriePerProva` dall'editor di Apps Script (2 ore, le L messe sono vere).
 - **Registrazione con conferma**: chi scrive al bot la prima volta scrive il proprio cognome e tocca il suo nome; gli admin ricevono in privato **Approva / Rifiuta**. Solo dopo l'ID Telegram viene scritto nella tabella. Il canale può essere pubblico: l'elenco dei nomi non si mostra a nessuno. Senza admin nella tabella (prima installazione) il collegamento è diretto.
 - **Foglio Log**: una riga per ogni ferie messa o tolta, listone, invio dal bot, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
 - **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin.
