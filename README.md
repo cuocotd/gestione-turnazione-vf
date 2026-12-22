@@ -308,6 +308,7 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
 - **Comandi del bot**:
   - `/ferie`, in chat privata: riepilogo e bottone del calendario;
   - `/nota testo`, nel canale o nel gruppo: aggiunge una nota al prossimo turno, nella riga "Lavori / note del turno" del foglio Servizio. `/nota` da sola mostra le note del prossimo turno.
+  - `/avviso 25/12 testo`, nel canale o nel gruppo: un avviso per quel giorno (es. visita delle scuole). Va nella riga "Avvisi" (43) del foglio Servizio ed esce nel listone del turno **prima**, nel riquadro "Turno dopo". `/avviso` da solo mostra gli avvisi dei prossimi 30 giorni.
 - **Comandi admin** (chat privata):
   - `/invia`: menu con i tasti per inviare a mano, con conferma prima e resoconto dopo (Rinvia / Chiudi):
     listone del prossimo turno nel canale, ferie al CT per email, buoni pasto al CD per email, quota mensa nel canale;
@@ -315,6 +316,7 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
   - `/controllo`: controllo completo.
   Per provare il calendario fuori dai giorni di compilazione (solo prima di andare in produzione): esegui `apriFeriePerProva` dall'editor di Apps Script (2 ore, le L messe sono vere).
 - **Registrazione con conferma**: chi scrive al bot la prima volta scrive il proprio cognome e tocca il suo nome; gli admin ricevono in privato **Approva / Rifiuta**. Solo dopo l'ID Telegram viene scritto nella tabella. Il canale può essere pubblico: l'elenco dei nomi non si mostra a nessuno. Senza admin nella tabella (prima installazione) il collegamento è diretto.
+- **Avvisi e permessi brevi** (righe 43-45 del foglio Servizio, sotto "Lavori / note del turno", nella colonna del giorno): riga 43 "Avvisi", testo libero, esce nel listone del turno prima. Righe 44 "Entra dopo" e 45 "Esce prima": menu dei nomi di Personale, anche più persone nella stessa cella; l'orario va nella nota della cella. Escono nel listone di quel turno, nel canale, e restano per persona per il riepilogo dell'anno. Il codice della persona nella sua riga non cambia. Non sono cambi di ferie: non vanno mai al CT.
 - **Foglio Log**: una riga per ogni ferie messa o tolta, listone, invio dal bot, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
 - **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin.
 

@@ -34,6 +34,8 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | LIS-08 | **Cosa contiene**. APS e AS (capo, autista, vigili), altri incarichi, telefoni T1 e T2, Non in squadra (rinforzi, salto SP, congedo L e LP, malattia M-INF, recupero Ro e RC, corso e mantenimento, missione, permesso PR e ART), lavori e note. Ogni codice va nella voce scritta in Codici, colonna Voce listone. I nomi sono abbreviati (CS M. Rossi). | Calcolo | Script e foglio |  | Codici: Voce listone, Telefono | `Codice.gs listoneHtml_` |
 | LIS-09 | **Separatore tra turni**. Prima di un messaggio che appartiene a un turno diverso dall'ultimo scritto nel canale, il bot manda una riga con turno e data. Il listone appartiene al turno che descrive, i resoconti al turno appena finito. | Automatico | Bot |  |  | `Codice.gs separatore_` |
 | LIS-10 | **Casella della Home**. Spuntare la casella "Invia listone su Telegram" nella Home invia subito il listone; la casella torna vuota da sola. | Manuale | Foglio |  |  | `Codice.gs bottoneHome (Home!B31)` |
+| LIS-11 | **Avvisi del turno dopo**. Un avviso nella riga 43 del foglio Servizio (o /avviso 25/12 testo nel canale) esce nel listone del turno prima, nel riquadro "Turno dopo". Un giorno senza turno vale per il primo turno dopo, con la data indicata. | Automatico | Bot | Con il listone | Servizio: riga 43 Avvisi | `Codice.gs riquadriListone_, gestisciAvviso_` |
+| LIS-12 | **Permessi brevi**. Righe 44 Entra dopo e 45 Esce prima del foglio Servizio: nella colonna del turno si scelgono dal menu i nomi di Personale (anche piu persone), orario nella nota della cella. Escono nel listone di quel turno, nel canale; il codice della persona non cambia. Non sono un cambio di ferie: non vanno mai al CT. | Automatico | Bot | Con il listone | Servizio: righe 44-45 | `Codice.gs permessiDelTurno_` |
 
 ## Messaggi nel canale
 
@@ -104,7 +106,8 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | RIN-01 | **Resoconto a fine turno**. A fine turno, se l'elenco dei rinforzi dell'anno e cambiato, messaggio nel canale: prima le novita, poi il riepilogo dell'anno. | Automatico | Bot | 08:05 / 20:05 |  | `Codice.gs controlloRinforzi_` |
 | RIN-02 | **Un elenco per anno**. L'elenco riparte ogni anno: il 1 gennaio non arriva un finto "tolti tutti". | Limite | Script | 1 gennaio |  | `Codice.gs controlloRinforzi_` |
 | RIN-03 | **Quali codici**. Sono rinforzi i codici che in Codici hanno Rinforzo = VERO (R-CE, R-LT, ...). | Calcolo | Foglio |  | Codici: Rinforzo | `Rinforzi!BA4` |
-| RIN-04 | **Storico**. Quando un mese esce dal file, i suoi rinforzi vanno nel foglio "Storico rinforzi", cosi il totale dell'anno resta giusto. A gennaio lo storico tiene solo l'anno nuovo. | Automatico | Script | Giorno 1 |  | `Anni.gs salvaRinforzi_, puliziaAnno_` |
+| RIN-04 | **Qualifica su ogni riga**. Ogni riga dei rinforzi (27-40) ha il menu della qualifica CS / AUT / VIG: i codici dei giorni di quella riga dipendono dalla qualifica scelta. | Limite | Foglio |  | Servizio: colonna B, righe 27-40 | `Anni.gs menuQualifica_` |
+| RIN-05 | **Storico**. Quando un mese esce dal file, i suoi rinforzi vanno nel foglio "Storico rinforzi", cosi il totale dell'anno resta giusto. A gennaio lo storico tiene solo l'anno nuovo. | Automatico | Script | Giorno 1 |  | `Anni.gs salvaRinforzi_, puliziaAnno_` |
 
 ## Mesi e cambio anno
 

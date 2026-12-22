@@ -403,6 +403,7 @@ function listoneHtml_() {
 
   if (lavori.length) out.push(box_('Lavori', lavori.map(voceLavoro_)));
   if (note) out.push(box_('Note', [esc_(note)]));
+  if (data instanceof Date) out.push.apply(out, riquadriListone_({ data: data, tipo: turno }));
   return out.join('\n');
 }
 
@@ -867,7 +868,8 @@ function registraComandi_() {
   if (!token) return;
   UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/setMyCommands', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    payload: JSON.stringify({ commands: [{ command: 'nota', description: 'Nota per l\'inizio del prossimo turno' }] }),
+    payload: JSON.stringify({ commands: [{ command: 'nota', description: 'Nota per l\'inizio del prossimo turno' },
+      { command: 'avviso', description: 'Avviso per un giorno: esce nel listone del turno prima' }] }),
   });
 }
 
@@ -901,7 +903,8 @@ function leggiComandi_() {
   let ultimo = offset - 1;
   JSON.parse(r.getContentText()).result.forEach(u => {
     ultimo = Math.max(ultimo, u.update_id);
-    gestisciNota_(u.message || u.channel_post, lista); // nel canale i post arrivano come channel_post
+    const m = u.message || u.channel_post;   // nel canale i post arrivano come channel_post
+    if (!gestisciAvviso_(m)) gestisciNota_(m, lista);
   });
   if (ultimo >= offset) p.setProperty('TG_OFFSET', String(ultimo + 1));
   p.setProperty('PROMEMORIA', JSON.stringify(lista));
@@ -1130,3 +1133,170 @@ function conFirma_(sh, esporta) {
  * Per cambiarla: Impostazioni progetto > Proprieta script > FIRMA_PNG. Senza firma il PDF parte lo stesso.
  */
 function firmaPng_() { return PropertiesService.getScriptProperties().getProperty('FIRMA_PNG') || ''; }
+
+/* =====================================================================
+ * AVVISI PER IL TURNO DOPO e PERMESSI BREVI: due righe del foglio Servizio, sotto "Lavori / note del turno" (42).
+ * Riga 43 "Avvisi": una cosa da sapere prima, nella colonna del giorno (es. visita delle scuole venerdi 25).
+ *   Esce nel listone del turno PRIMA (riquadro "Turno dopo"), cosi la squadra lo sa in anticipo.
+ *   Un avviso in un giorno senza turno D vale per il primo turno D dopo quel giorno.
+ *   Anche dal canale: "/avviso 25/12 visita delle scuole"; "/avviso" da solo mostra i prossimi.
+ * Righe 44 "Entra dopo" e 45 "Esce prima" (permessi brevi): nella colonna del turno si scelgono dal menu una o piu
+ *   persone (nomi di Personale, come le altre celle: dato per persona, si conta nel riepilogo dell'anno).
+ *   L'orario, se serve, va nella nota della cella (tasto destro > Inserisci nota), es. "09:00".
+ *   Escono nel listone di quel turno, nel canale. Non sono un cambio di ferie: non vanno mai al CT.
+ *   Il codice della persona nella sua riga (ruolo del turno) resta com'e.
+ * ===================================================================== */
+const RIGA_AVVISI = 43, RIGA_ENTRA = 44, RIGA_ESCE = 45;
+const TITOLO_AVVISI = 'Avvisi (escono nel listone del turno prima)', TITOLO_ENTRA = 'Entra dopo (permesso breve)', TITOLO_ESCE = 'Esce prima (permesso breve)';
+
+/** Mette titolo, aspetto e menu dei nomi alle righe 43-45 di un foglio Servizio, se mancano. */
+function righeAvvisi_(sh) {
+  if (!sh || bloccato_(sh)) return;
+  if (sh.getMaxRows() < RIGA_ESCE) sh.insertRowsAfter(sh.getMaxRows(), RIGA_ESCE - sh.getMaxRows());
+  if (String(sh.getRange(RIGA_ESCE, 3).getDisplayValue()).indexOf('Esce prima') !== 0) {
+    sh.getRange('A42:AH42').copyTo(sh.getRange('A43:AH45'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    sh.getRange(RIGA_AVVISI, 3, 3, 1).setValues([[TITOLO_AVVISI], [TITOLO_ENTRA], [TITOLO_ESCE]]);
+    sh.setRowHeights(RIGA_AVVISI, 3, 40);
+  }
+  // menu dei nomi (nel file e nel modello e gia a scelta multipla; qui solo se manca del tutto)
+  const pb = sh.getRange(RIGA_ENTRA, 4, 2, 31);
+  if (!pb.getCell(1, 1).getDataValidation()) pb.setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(SpreadsheetApp.getActive().getRange('Personale!$B$2:$B$60'), true).setAllowInvalid(true)
+    .setHelpText('Chi entra dopo / esce prima in questo turno. Orario nella nota della cella.').build());
+}
+function righeAvvisiTutti_() { mesiAperti_().forEach(x => righeAvvisi_(x.sh)); }
+
+/** Testo di una riga (43 o 44) nel giorno d: '' se il foglio o il giorno non ci sono. */
+function cellaGiorno_(d, riga) {
+  const sh = foglioDi_(d);
+  if (!sh) return '';
+  const date = sh.getRange('D3:AH3').getValues()[0];
+  const c = date.findIndex(x => x instanceof Date && stripTime_(x) === stripTime_(d));
+  return c < 0 ? '' : String(sh.getRange(riga, 4 + c).getDisplayValue()).trim();
+}
+const righeTesto_ = s => String(s).split('\n').map(x => x.trim()).filter(String);
+
+/** Il turno D a cui appartiene un giorno: quello di quel giorno, o il primo dopo. { data, tipo } */
+function turnoDelGiorno_(d) {
+  for (let k = 0; k <= 4; k++) {
+    const g = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k), pos = posizione_(g);
+    if (pos === 2 || pos === 3) return { data: g, tipo: pos === 2 ? 'DIURNO' : 'NOTTURNO' };
+  }
+  return null;
+}
+/** Il turno D che viene dopo quello indicato. */
+function turnoDopo_(t) {
+  return prossimoTurno_(new Date(t.data.getFullYear(), t.data.getMonth(), t.data.getDate(), t.tipo === 'DIURNO' ? 8 : 20, 1));
+}
+/** Il turno D prima di t. */
+function turnoPrima_(t) {
+  for (let k = 1; k <= 5; k++) {
+    const g = new Date(t.data.getFullYear(), t.data.getMonth(), t.data.getDate() - k), pos = posizione_(g);
+    if (pos === 2 || pos === 3) return { data: g, tipo: pos === 2 ? 'DIURNO' : 'NOTTURNO' };
+  }
+  return null;
+}
+
+/** Avvisi del turno t: quelli del suo giorno e dei giorni liberi subito prima. [{ testo, quando }] */
+function avvisiDelTurno_(t) {
+  const out = [];
+  for (let k = 0; k <= 3; k++) {
+    const g = new Date(t.data.getFullYear(), t.data.getMonth(), t.data.getDate() - k);
+    if (k > 0 && posizione_(g) >= 2) break;       // il giorno di un altro turno
+    out.unshift.apply(out, righeTesto_(cellaGiorno_(g, RIGA_AVVISI)).map(x => ({ testo: x, quando: g })));
+  }
+  return out;
+}
+/** Nomi scelti in una cella a scelta multipla ("Rossi Mario, Bianchi Luca"). */
+const nomiCella_ = s => String(s).split(/[,\n]/).map(x => x.trim()).filter(String);
+
+/** Permessi brevi del turno t: ["Entra dopo: M. Rossi (09:00)", "Esce prima: L. Bianchi"]. */
+function permessiDelTurno_(t) {
+  const sh = foglioDi_(t.data);
+  if (!sh) return [];
+  const date = sh.getRange('D3:AH3').getValues()[0];
+  const c = date.findIndex(x => x instanceof Date && stripTime_(x) === stripTime_(t.data));
+  if (c < 0) return [];
+  const r = sh.getRange(RIGA_ENTRA, 4 + c, 2, 1), v = r.getDisplayValues(), n = r.getNotes();
+  const out = [];
+  [['Entra dopo', 0], ['Esce prima', 1]].forEach(([tit, i]) => {
+    const nomi = nomiCella_(v[i][0]);
+    if (!nomi.length) return;
+    const nota = String(n[i][0]).trim().replace(/\s*\n\s*/g, ', ');
+    out.push(tit + ': ' + nomi.map(nomeBreve_).join(', ') + (nota ? ' (' + nota + ')' : ''));
+  });
+  return out;
+}
+
+/** Riquadri in fondo al listone del turno t: "Permessi brevi" di questo turno e "Turno dopo" (avvisi). */
+function riquadriListone_(t) {
+  const out = [];
+  try {
+    const pb = permessiDelTurno_(t);
+    if (pb.length) out.push(box_('Permessi brevi', pb.map(esc_)));
+  } catch (err) { console.error('Permessi brevi: ' + err); }
+  try {
+    const dopo = turnoDopo_(t), av = dopo ? avvisiDelTurno_(dopo) : [];
+    if (av.length) out.push(box_('Turno dopo · ' + etichettaTurno_(dopo), av.map(a =>
+      (stripTime_(a.quando) !== stripTime_(dopo.data) ? '<b>' + Utilities.formatDate(a.quando, TZ, 'dd/MM') + '</b>  ' : '') + esc_(a.testo))));
+  } catch (err) { console.error('Avvisi: ' + err); }
+  return out;
+}
+
+/** "25/12", "25/12/2026", "25/12/26" -> Date (senza anno: la prossima volta che arriva quel giorno). null se non e una data. */
+function leggiData_(s, oggi) {
+  const m = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/.exec(String(s).trim());
+  if (!m) return null;
+  const g = Number(m[1]), me = Number(m[2]) - 1;
+  let a = m[3] ? Number(m[3]) : oggi.getFullYear();
+  if (a < 100) a += 2000;
+  let d = new Date(a, me, g);
+  if (d.getMonth() !== me || d.getDate() !== g) return null;
+  if (!m[3] && stripTime_(d) < stripTime_(oggi)) d = new Date(a + 1, me, g);
+  return d;
+}
+
+/** Scrive l'avviso nella riga 43 del giorno d (in coda a quelli che ci sono). false se il mese non c'e o e chiuso. */
+function scriviAvvisoFoglio_(d, testo) {
+  const sh = foglioDi_(d);
+  if (!sh || bloccato_(sh)) return false;
+  righeAvvisi_(sh);
+  const date = sh.getRange('D3:AH3').getValues()[0];
+  const c = date.findIndex(x => x instanceof Date && stripTime_(x) === stripTime_(d));
+  if (c < 0) return false;
+  const cella = sh.getRange(RIGA_AVVISI, 4 + c), ora = String(cella.getDisplayValue()).trim();
+  cella.setValue(ora ? ora + '\n' + testo : testo);
+  return true;
+}
+
+/** /avviso nel canale o nel gruppo. true se era il comando. */
+function gestisciAvviso_(m) {
+  const gruppo = String(chatGruppo_());
+  if (!m || !m.text || String(m.chat.id) !== gruppo) return false;
+  const cmd = m.text.match(/^\/avviso(@\S+)?(?:\s+([\s\S]+))?$/i);
+  if (!cmd) return false;
+  const resto = (cmd[2] || '').trim(), oggi = new Date(m.date * 1000);
+  if (!resto) {
+    const righe = [];
+    for (let k = 0; k <= 30; k++) {
+      const g = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() + k);
+      righeTesto_(cellaGiorno_(g, RIGA_AVVISI)).forEach(x => righe.push('~ <b>' + Utilities.formatDate(g, TZ, 'dd/MM') + '</b>  ' + esc_(x)));
+    }
+    rispondi_(gruppo, m.message_id, righe.length ? '<b>Prossimi avvisi</b>\n' + righe.join('\n')
+      : 'Nessun avviso nei prossimi 30 giorni.\nPer aggiungerne uno: <code>/avviso 25/12 visita delle scuole</code>');
+    return true;
+  }
+  const p = resto.split(/\s+/), d = leggiData_(p[0], oggi), testo = p.slice(1).join(' ').trim().slice(0, 300);
+  if (!d || !testo) {
+    rispondi_(gruppo, m.message_id, 'Scrivi la data e poi cosa: <code>/avviso 25/12 visita delle scuole</code>');
+    return true;
+  }
+  if (!scriviAvvisoFoglio_(d, testo)) {
+    rispondi_(gruppo, m.message_id, 'Il ' + Utilities.formatDate(d, TZ, 'dd/MM/yyyy') + ' non è nei mesi aperti del file: non l\'ho salvato.');
+    return true;
+  }
+  const t = turnoDelGiorno_(d), prima = t ? turnoPrima_(t) : null;
+  rispondi_(gruppo, m.message_id, 'Avviso salvato per <b>' + Utilities.formatDate(d, TZ, 'dd/MM/yyyy') + '</b>.\n<i>' +
+    (prima ? 'Esce nel listone del turno prima: ' + esc_(etichettaTurno_(prima)) + '.' : 'Esce nel listone del turno prima.') + '</i>');
+  return true;
+}

@@ -271,6 +271,7 @@ function doPost(e) {
     else {
       const m = u.message || u.channel_post;
       if (m && m.chat && m.chat.type === 'private') messaggioPrivato_(m);
+      else if (m && gestisciAvviso_(m)) { /* /avviso */ }
       else if (m) {
         const lista = JSON.parse(p.getProperty('PROMEMORIA') || '[]');
         gestisciNota_(m, lista);

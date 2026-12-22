@@ -196,7 +196,8 @@ function creaMese_(anno, mese) {
   sh.getRange('B2').setValue(mese + 1);
   sh.getRange('D8:AH40').clearContent();    // codici
   sh.getRange('B27:C40').clearContent();    // rinforzi esterni scritti a mano
-  sh.getRange('D42:AH42').clearContent();   // lavori / note del turno
+  sh.getRange('D42:AH45').clearContent().clearNote();   // note del turno, avvisi, permessi brevi
+  righeAvvisi_(sh);
   // i menu dei codici devono leggere le liste di QUESTO foglio (la copia punterebbe ancora al modello)
   [[8, 18], [27, 14]].forEach(([da, n]) => {
     for (let r = da; r < da + n; r++) {
@@ -209,6 +210,7 @@ function creaMese_(anno, mese) {
   nascondiRigheServizio_(sh);
   // le colonne larghe vanno sui giorni di turno di QUESTO mese (la copia aveva quelle del mese modello)
   applicaDimensioni_(sh, dimensioniServizio_());
+  menuQualifica_(sh);
   return sh;
 }
 
@@ -252,6 +254,19 @@ function applicaDimensioni_(sh, dim) {
     i = j;
   }
   sh.setRowHeights(8, 18, dim.riga);
+}
+
+/**
+ * Rinforzi esterni (righe 27-40): il menu della qualifica (CS, AUT, VIG) su ogni riga, non solo sulla prima.
+ * Dalla qualifica dipende il menu dei codici dei giorni (colonne AL:CR), quindi senza qualifica il menu e vuoto.
+ */
+function menuQualifica_(sh) {
+  const regola = SpreadsheetApp.newDataValidation().requireValueInList(['CS', 'AUT', 'VIG'], true).setAllowInvalid(false)
+    .setHelpText('Qualifica del rinforzo: da qui dipendono i codici che si possono scegliere nei giorni').build();
+  sh.getRange(27, 2, 14, 1).setDataValidation(regola);
+}
+function menuQualificaRinforzi_() {
+  mesiAperti_().forEach(x => { if (!bloccato_(x.sh)) menuQualifica_(x.sh); });
 }
 
 /** Menu (e aggiornaTurnoD): stesse dimensioni del mese corrente in tutti i mesi aperti, colonne giuste per ogni mese. */
@@ -943,6 +958,8 @@ function aggiornaTurnoD() {
   rinominaArchivi_();
   aggiornaMesi_(new Date(), false);
   try { allineaFogliServizio(); } catch (err) { console.error('Dimensioni: ' + err); }
+  try { righeAvvisiTutti_(); } catch (err) { console.error('Avvisi: ' + err); }   // righe 43-45: avvisi e permessi brevi
+  try { menuQualificaRinforzi_(); } catch (err) { console.error('Qualifica rinforzi: ' + err); }
   // punto di partenza dei controlli di fine turno: le ferie di adesso (cosi il primo fine turno vede le L messe da qui in poi)
   try { if (!p.getProperty('IMPRONTA_FERIE_L')) p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(improntaFerie_())); } catch (err) { console.error('Impronta ferie: ' + err); }
   p.setProperty('GIORNO_UNO', Utilities.formatDate(new Date(), TZ, 'yyyy-MM'));

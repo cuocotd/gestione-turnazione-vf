@@ -171,6 +171,30 @@ window.REGOLE = [
 "nota": ""
 },
 {
+"id": "LIS-11",
+"tema": "LIS",
+"titolo": "Avvisi del turno dopo",
+"regola": "Un avviso nella riga 43 del foglio Servizio (o /avviso 25/12 testo nel canale) esce nel listone del turno prima, nel riquadro \"Turno dopo\". Un giorno senza turno vale per il primo turno dopo, con la data indicata.",
+"tipo": "Automatico",
+"dove": "Bot",
+"quando": "Con il listone",
+"imp": "Servizio: riga 43 Avvisi",
+"fonte": "Codice.gs riquadriListone_, gestisciAvviso_",
+"nota": ""
+},
+{
+"id": "LIS-12",
+"tema": "LIS",
+"titolo": "Permessi brevi",
+"regola": "Righe 44 Entra dopo e 45 Esce prima del foglio Servizio: nella colonna del turno si scelgono dal menu i nomi di Personale (anche piu persone), orario nella nota della cella. Escono nel listone di quel turno, nel canale; il codice della persona non cambia. Non sono un cambio di ferie: non vanno mai al CT.",
+"tipo": "Automatico",
+"dove": "Bot",
+"quando": "Con il listone",
+"imp": "Servizio: righe 44-45",
+"fonte": "Codice.gs permessiDelTurno_",
+"nota": ""
+},
+{
 "id": "CAN-01",
 "tema": "CAN",
 "titolo": "Lavori del giorno",
@@ -652,6 +676,18 @@ window.REGOLE = [
 },
 {
 "id": "RIN-04",
+"tema": "RIN",
+"titolo": "Qualifica su ogni riga",
+"regola": "Ogni riga dei rinforzi (27-40) ha il menu della qualifica CS / AUT / VIG: i codici dei giorni di quella riga dipendono dalla qualifica scelta.",
+"tipo": "Limite",
+"dove": "Foglio",
+"quando": "",
+"imp": "Servizio: colonna B, righe 27-40",
+"fonte": "Anni.gs menuQualifica_",
+"nota": ""
+},
+{
+"id": "RIN-05",
 "tema": "RIN",
 "titolo": "Storico",
 "regola": "Quando un mese esce dal file, i suoi rinforzi vanno nel foglio \"Storico rinforzi\", cosi il totale dell'anno resta giusto. A gennaio lo storico tiene solo l'anno nuovo.",
