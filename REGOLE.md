@@ -15,9 +15,9 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 
 | ID | Regola | Tipo | Dove | Quando | Si cambia in | Fonte |
 |---|---|---|---|---|---|---|
-| CIC-01 | **Ciclo di 4 giorni**. Ogni giorno ha una posizione nel ciclo: (data meno Data di riferimento meno Sfasamento) diviso 4, resto. Resto 2 = diurno (D), resto 3 = notturno (N), resto 0 e 1 = liberi. | Calcolo | Script e foglio |  | Impostazioni: Data di riferimento ciclo, Sfasamento ciclo | `Codice.gs posizione_ · Listone!BM2` |
+| CIC-01 | **Ciclo di 4 giorni**. Ogni giorno ha una posizione nel ciclo: (data meno Data di riferimento meno Sfasamento) diviso 4, resto. Lo Sfasamento viene dalla lettera del turno: A = 0, B = 1, C = 2, D = 3. Resto 2 = diurno (D), resto 3 = notturno (N), resto 0 e 1 = liberi. | Calcolo | Script e foglio |  | Impostazioni: Turno (lettera) | `Codice.gs posizione_ · Listone!BM2` |
 | CIC-02 | **Orari dei turni**. Il diurno va dalle 08:00 alle 20:00. Il notturno va dalle 20:00 alle 08:00 del giorno dopo e appartiene al giorno in cui inizia. | Calcolo | Script | 08:00 / 20:00 |  | `Codice.gs turnoFinito_, turnoDi_` |
-| CIC-03 | **Gruppi di salto D1-D8**. Ogni coppia diurno + notturno ha un gruppo di salto, da D1 a D8, poi si ricomincia: un giro completo dura 32 giorni. Il gruppo del giorno e nella riga 6 di ogni foglio Servizio. | Calcolo | Foglio |  |  | `Servizio riga 6 · 'Buoni Pasto'!C2` |
+| CIC-03 | **Gruppi di salto 1-8**. Ogni coppia diurno + notturno ha un gruppo di salto: la lettera del turno e un numero da 1 a 8 (D1-D8 per il turno D, B1-B8 per il turno B), poi si ricomincia: un giro completo dura 32 giorni. Il gruppo del giorno e nella riga 6 di ogni foglio Servizio. | Calcolo | Foglio |  |  | `Servizio riga 6 · 'Buoni Pasto'!C2` |
 | CIC-04 | **Salti (SP) automatici**. Quando lo script crea un mese, scrive SP nei giorni del gruppo di salto di ognuno (gruppo preso da Personale, colonna Gruppo salto). Solo nelle celle vuote delle righe del personale (8-25): non sovrascrive nulla. | Automatico | Script | Creazione del mese | Personale: Gruppo salto | `Anni.gs compilaSalti_` |
 
 ## Listone
@@ -44,8 +44,9 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | CAN-01 | **Lavori del giorno**. Alle 07:55, solo se oggi c'e il diurno del turno D: messaggio con i lavori del giorno senza ora. Il controllo quotidiano di APS e AS non va nel messaggio. | Automatico | Bot | 07:55 | Foglio Lavori programmati | `Codice.gs lavoriMattino` |
 | CAN-02 | **Lavori con un'ora**. Ogni ora: i lavori con un'ora nella colonna E (es. immondizia alle 22) partono a quell'ora, se in quel momento il turno D e in servizio. | Automatico | Bot | Ogni ora | Lavori programmati, colonna E | `Codice.gs avvisiOrari` |
 | CAN-03 | **Lavori mensili solo al diurno**. I lavori "Primo turno del mese" e "Giorno del mese" vanno sempre e solo al diurno: al primo diurno del mese, o al primo diurno dal giorno indicato. | Calcolo | Script | 07:55 | Lavori programmati | `Codice.gs lavori_` |
-| CAN-04 | **Note con /nota**. "/nota testo" nel canale scrive la nota nella riga 42 del foglio Servizio, nella colonna del prossimo turno D. Se il listone di quel turno non e ancora partito, la nota esce nel listone; se e gia partito, arriva all'inizio del turno. "/nota" da sola mostra le note del prossimo turno. | Manuale | Bot | Inizio turno |  | `Codice.gs gestisciNota_` |
-| CAN-05 | **Dove vanno i messaggi**. Tutti i messaggi per la squadra vanno nel canale. Gli avvisi tecnici (errori, controlli, richieste) vanno solo agli admin in privato, mai nel canale. | Sicurezza | Bot |  |  | `Codice.gs chatGruppo_ · Anni.gs avvisaAdmin_` |
+| CAN-04 | **Lavori solo in certi mesi**. Un lavoro con la colonna "Solo nei mesi" compilata (es. Gen, Mag, Set) esce solo in quei mesi. Serve per i lavori a rotazione tra i turni: la pulizia docce tocca al turno D a gennaio, maggio e settembre. | Calcolo | Script | 07:55 | Lavori programmati: colonna F | `Codice.gs lavori_, nelMese_` |
+| CAN-05 | **Note con /nota**. "/nota testo" nel canale scrive la nota nella riga 42 del foglio Servizio, nella colonna del prossimo turno D. Se il listone di quel turno non e ancora partito, la nota esce nel listone; se e gia partito, arriva all'inizio del turno. "/nota" da sola mostra le note del prossimo turno. | Manuale | Bot | Inizio turno |  | `Codice.gs gestisciNota_` |
+| CAN-06 | **Dove vanno i messaggi**. Tutti i messaggi per la squadra vanno nel canale. Gli avvisi tecnici (errori, controlli, richieste) vanno solo agli admin in privato, mai nel canale. | Sicurezza | Bot |  |  | `Codice.gs chatGruppo_ · Anni.gs avvisaAdmin_` |
 
 ## Ferie: compilazione
 
@@ -70,9 +71,10 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | FAV-01 | **Apertura**. Il giorno di apertura, dalle 9: messaggio "Ferie di <mese>" nel canale con il bottone Compila le ferie. Una volta al mese. | Automatico | Bot | 09:00 |  | `Ferie.gs avvisoFerie_` |
 | FAV-02 | **Il giorno prima della chiusura**. Il giorno prima della chiusura, dalle 7: "domani si chiude", con il bottone. Solo se quel giorno viene dopo l'apertura. | Automatico | Bot | 07:00 |  | `Ferie.gs promemoriaFerie_` |
 | FAV-03 | **L'ultimo giorno**. L'ultimo giorno, dalle 7: "oggi e l'ultimo giorno", con il bottone. | Automatico | Bot | 07:00 |  | `Ferie.gs promemoriaFerie_` |
-| FAV-04 | **Chiusura**. Al primo controllo dopo mezzanotte del giorno di chiusura: "compilazione chiusa, per aggiungere ferie contatta un admin". Senza suono. | Automatico | Bot | 00:00 circa |  | `Ferie.gs promemoriaFerie_` |
-| FAV-05 | **Una volta sola**. Ogni avviso parte una volta al mese. Se c'e un cambio di regole programmato non ancora fatto, i promemoria di chiusura sono fermi. | Limite | Script |  |  | `Ferie.gs promemoriaFerie_` |
-| FAV-06 | **Orari "dalle"**. Il controllo orario di Google non ha un minuto fisso: un avviso "dalle 7" parte nel giro delle 7, di solito entro l'ora. | Calcolo | Script | Ogni ora |  | `Codice.gs installaTrigger` |
+| FAV-04 | **Situazione provvisoria**. L'ultimo giorno, dalle 7, subito dopo il promemoria: nel canale ferie (L, LP) e salti (SP) di ogni turno del mese da compilare, con i nomi. I turni con almeno "Avviso dal numero di assenti" sono segnati. Serve ad accordarsi prima della chiusura. | Automatico | Bot | 07:00 | Impostazioni: Chiusura al giorno | `Ferie.gs inviaRiepilogoFerie_` |
+| FAV-05 | **Chiusura**. Al primo controllo dopo mezzanotte del giorno di chiusura: "compilazione chiusa, per aggiungere ferie contatta un admin". Senza suono. | Automatico | Bot | 00:00 circa |  | `Ferie.gs promemoriaFerie_` |
+| FAV-06 | **Una volta sola**. Ogni avviso parte una volta al mese. Se c'e un cambio di regole programmato non ancora fatto, i promemoria di chiusura sono fermi. | Limite | Script |  |  | `Ferie.gs promemoriaFerie_` |
+| FAV-07 | **Orari "dalle"**. Il controllo orario di Google non ha un minuto fisso: un avviso "dalle 7" parte nel giro delle 7, di solito entro l'ora. | Calcolo | Script | Ogni ora |  | `Codice.gs installaTrigger` |
 
 ## Ferie al CT
 
@@ -98,6 +100,7 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | BUO-05 | **Quota mensa**. Quota di ognuno = buoni del mese per Valore buono pasto. Il totale e in fondo alla colonna. | Calcolo | Foglio |  | Impostazioni: Valore buono pasto | `'Buoni Pasto'!BA5, BA45` |
 | BUO-06 | **Firma nel PDF**. La firma va sotto la tabella solo nel PDF dell'email, poi si toglie: nel foglio non resta. Senza firma il PDF parte lo stesso. | Sicurezza | Script |  | Proprieta script: FIRMA_PNG | `Codice.gs (firma buoni pasto)` |
 | BUO-07 | **Righe vuote nascoste**. Prima del PDF le righe senza nome si nascondono; poi il foglio torna al mese che c'era. | Automatico | Script |  |  | `Codice.gs inviaBuoni_` |
+| BUO-08 | **Avviso se non inviati**. Dal giorno 4, il controllo del mattino avvisa se del mese scorso manca l'email al CD o la quota mensa nel canale. Conta ogni invio riuscito, automatico o a mano; non conta quello di un altro mese o del mese ancora in corso. | Automatico | Script | Dal giorno 4 |  | `Anni.gs buoniMancanti_, segnaBuoni_` |
 
 ## Rinforzi
 
@@ -171,6 +174,8 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 | CTL-03 | **Recupero dei controlli**. Se il controllo delle 08:05 o 20:05 salta, lo stesso lavoro lo rifa il controllo orario. | Automatico | Script | Ogni ora |  | `Codice.gs avvisiOrari` |
 | CTL-04 | **Log**. Il foglio Log tiene le ultime 5000 righe: ferie messe e tolte, listone, invii, controlli, avvisi ed errori del bot. | Limite | Foglio |  |  | `Anni.gs log_ (LOG_MAX)` |
 | CTL-05 | **Errori di Telegram**. Ogni rifiuto di Telegram finisce nel Log, tranne i tocchi scaduti e "messaggio non modificato". | Automatico | Script |  |  | `Ferie.gs tg_` |
+| CTL-06 | **Tasti Fatto e Rimanda**. Sotto ogni avviso del controllo gli admin hanno Fatto e Rimanda 3 giorni. Un avviso segnato Fatto non torna finche il problema resta lo stesso; se cambia, o sparisce e poi torna, riparte. Il tocco di un admin aggiorna i tasti anche agli altri e si puo annullare con Riattiva. | Manuale | Bot |  |  | `Anni.gs tastoControllo_, avvisiControllo_` |
+| CTL-07 | **Gli errori non si spengono**. Per gli errori (croce rossa) Fatto vale solo fino al controllo della mattina dopo e Rimanda 3 giorni: se l'errore c'e ancora, l'avviso torna. | Limite | Bot |  |  | `Anni.gs tastoControllo_` |
 
 ## Pagina ferie
 
@@ -178,9 +183,10 @@ Tutte le regole che il sistema segue, prese dal codice (Apps Script, pagina feri
 |---|---|---|---|---|---|---|
 | APP-01 | **Chi sei**. La pagina sa chi sei dalla firma nel suo indirizzo (calcolata solo dallo script) o dai dati firmati di Telegram. Nessuno puo toccare i turni di un altro. | Sicurezza | Pagina ferie |  |  | `Ferie.gs utenteMiniApp_` |
 | APP-02 | **Dati freschi**. Il mese si legge dal foglio e resta in memoria 2 minuti: le modifiche fatte a mano nel foglio si vedono entro 2 minuti, o subito con Aggiorna. | Limite | Script | 2 min |  | `Ferie.gs datiMese_` |
-| APP-03 | **Salvataggi**. I tocchi ravvicinati partono insieme. Se manca la rete restano sul telefono e si riprova da solo (dopo 2, 5, 10, 20, 30 secondi), anche dopo aver chiuso e riaperto. | Automatico | Pagina ferie |  |  | `app.js` |
-| APP-04 | **Tocchi in disordine**. Se due tocchi sullo stesso turno arrivano in disordine, vale il piu recente. | Calcolo | Script |  |  | `Ferie.gs impostaFerie_` |
-| APP-05 | **Strato veloce**. Lo strato veloce su Cloudflare risponde subito e scrive nel foglio subito dopo. Parla solo con gli indirizzi del foglio scritti nella sua configurazione: per gli altri risponde 404. | Sicurezza | Pagina ferie |  | Cloudflare: API_VELOCI | `functions/api.js` |
+| APP-03 | **Tieni premuto**. Tenendo premuto un turno (mezzo secondo) si vede chi e gia assente in quel turno: ferie L, LP e salti SP, te compreso. Non mette e non toglie niente. Si vede anche a compilazione chiusa. | Manuale | Bot |  |  | `app.js chiAssente` |
+| APP-04 | **Salvataggi**. I tocchi ravvicinati partono insieme. Se manca la rete restano sul telefono e si riprova da solo (dopo 2, 5, 10, 20, 30 secondi), anche dopo aver chiuso e riaperto. | Automatico | Pagina ferie |  |  | `app.js` |
+| APP-05 | **Tocchi in disordine**. Se due tocchi sullo stesso turno arrivano in disordine, vale il piu recente. | Calcolo | Script |  |  | `Ferie.gs impostaFerie_` |
+| APP-06 | **Strato veloce**. Lo strato veloce su Cloudflare risponde subito e scrive nel foglio subito dopo. Parla solo con gli indirizzi del foglio scritti nella sua configurazione: per gli altri risponde 404. | Sicurezza | Pagina ferie |  | Cloudflare: API_VELOCI | `functions/api.js` |
 
 ## Sicurezza e dati
 

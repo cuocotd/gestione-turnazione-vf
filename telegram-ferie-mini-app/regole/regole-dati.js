@@ -6,11 +6,11 @@ window.REGOLE = [
 "id": "CIC-01",
 "tema": "CIC",
 "titolo": "Ciclo di 4 giorni",
-"regola": "Ogni giorno ha una posizione nel ciclo: (data meno Data di riferimento meno Sfasamento) diviso 4, resto. Resto 2 = diurno (D), resto 3 = notturno (N), resto 0 e 1 = liberi.",
+"regola": "Ogni giorno ha una posizione nel ciclo: (data meno Data di riferimento meno Sfasamento) diviso 4, resto. Lo Sfasamento viene dalla lettera del turno: A = 0, B = 1, C = 2, D = 3. Resto 2 = diurno (D), resto 3 = notturno (N), resto 0 e 1 = liberi.",
 "tipo": "Calcolo",
 "dove": "Script e foglio",
 "quando": "",
-"imp": "Impostazioni: Data di riferimento ciclo, Sfasamento ciclo",
+"imp": "Impostazioni: Turno (lettera)",
 "fonte": "Codice.gs posizione_ · Listone!BM2",
 "nota": ""
 },
@@ -29,8 +29,8 @@ window.REGOLE = [
 {
 "id": "CIC-03",
 "tema": "CIC",
-"titolo": "Gruppi di salto D1-D8",
-"regola": "Ogni coppia diurno + notturno ha un gruppo di salto, da D1 a D8, poi si ricomincia: un giro completo dura 32 giorni. Il gruppo del giorno e nella riga 6 di ogni foglio Servizio.",
+"titolo": "Gruppi di salto 1-8",
+"regola": "Ogni coppia diurno + notturno ha un gruppo di salto: la lettera del turno e un numero da 1 a 8 (D1-D8 per il turno D, B1-B8 per il turno B), poi si ricomincia: un giro completo dura 32 giorni. Il gruppo del giorno e nella riga 6 di ogni foglio Servizio.",
 "tipo": "Calcolo",
 "dove": "Foglio",
 "quando": "",
@@ -233,6 +233,18 @@ window.REGOLE = [
 {
 "id": "CAN-04",
 "tema": "CAN",
+"titolo": "Lavori solo in certi mesi",
+"regola": "Un lavoro con la colonna \"Solo nei mesi\" compilata (es. Gen, Mag, Set) esce solo in quei mesi. Serve per i lavori a rotazione tra i turni: la pulizia docce tocca al turno D a gennaio, maggio e settembre.",
+"tipo": "Calcolo",
+"dove": "Script",
+"quando": "07:55",
+"imp": "Lavori programmati: colonna F",
+"fonte": "Codice.gs lavori_, nelMese_",
+"nota": ""
+},
+{
+"id": "CAN-05",
+"tema": "CAN",
 "titolo": "Note con /nota",
 "regola": "\"/nota testo\" nel canale scrive la nota nella riga 42 del foglio Servizio, nella colonna del prossimo turno D. Se il listone di quel turno non e ancora partito, la nota esce nel listone; se e gia partito, arriva all'inizio del turno. \"/nota\" da sola mostra le note del prossimo turno.",
 "tipo": "Manuale",
@@ -243,7 +255,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "CAN-05",
+"id": "CAN-06",
 "tema": "CAN",
 "titolo": "Dove vanno i messaggi",
 "regola": "Tutti i messaggi per la squadra vanno nel canale. Gli avvisi tecnici (errori, controlli, richieste) vanno solo agli admin in privato, mai nel canale.",
@@ -425,6 +437,18 @@ window.REGOLE = [
 {
 "id": "FAV-04",
 "tema": "FAV",
+"titolo": "Situazione provvisoria",
+"regola": "L'ultimo giorno, dalle 7, subito dopo il promemoria: nel canale ferie (L, LP) e salti (SP) di ogni turno del mese da compilare, con i nomi. I turni con almeno \"Avviso dal numero di assenti\" sono segnati. Serve ad accordarsi prima della chiusura.",
+"tipo": "Automatico",
+"dove": "Bot",
+"quando": "07:00",
+"imp": "Impostazioni: Chiusura al giorno",
+"fonte": "Ferie.gs inviaRiepilogoFerie_",
+"nota": ""
+},
+{
+"id": "FAV-05",
+"tema": "FAV",
 "titolo": "Chiusura",
 "regola": "Al primo controllo dopo mezzanotte del giorno di chiusura: \"compilazione chiusa, per aggiungere ferie contatta un admin\". Senza suono.",
 "tipo": "Automatico",
@@ -435,7 +459,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "FAV-05",
+"id": "FAV-06",
 "tema": "FAV",
 "titolo": "Una volta sola",
 "regola": "Ogni avviso parte una volta al mese. Se c'e un cambio di regole programmato non ancora fatto, i promemoria di chiusura sono fermi.",
@@ -447,7 +471,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "FAV-06",
+"id": "FAV-07",
 "tema": "FAV",
 "titolo": "Orari \"dalle\"",
 "regola": "Il controllo orario di Google non ha un minuto fisso: un avviso \"dalle 7\" parte nel giro delle 7, di solito entro l'ora.",
@@ -636,6 +660,18 @@ window.REGOLE = [
 "quando": "",
 "imp": "",
 "fonte": "Codice.gs inviaBuoni_",
+"nota": ""
+},
+{
+"id": "BUO-08",
+"tema": "BUO",
+"titolo": "Avviso se non inviati",
+"regola": "Dal giorno 4, il controllo del mattino avvisa se del mese scorso manca l'email al CD o la quota mensa nel canale. Conta ogni invio riuscito, automatico o a mano; non conta quello di un altro mese o del mese ancora in corso.",
+"tipo": "Automatico",
+"dove": "Script",
+"quando": "Dal giorno 4",
+"imp": "",
+"fonte": "Anni.gs buoniMancanti_, segnaBuoni_",
 "nota": ""
 },
 {
@@ -1095,6 +1131,30 @@ window.REGOLE = [
 "nota": ""
 },
 {
+"id": "CTL-06",
+"tema": "CTL",
+"titolo": "Tasti Fatto e Rimanda",
+"regola": "Sotto ogni avviso del controllo gli admin hanno Fatto e Rimanda 3 giorni. Un avviso segnato Fatto non torna finche il problema resta lo stesso; se cambia, o sparisce e poi torna, riparte. Il tocco di un admin aggiorna i tasti anche agli altri e si puo annullare con Riattiva.",
+"tipo": "Manuale",
+"dove": "Bot",
+"quando": "",
+"imp": "",
+"fonte": "Anni.gs tastoControllo_, avvisiControllo_",
+"nota": ""
+},
+{
+"id": "CTL-07",
+"tema": "CTL",
+"titolo": "Gli errori non si spengono",
+"regola": "Per gli errori (croce rossa) Fatto vale solo fino al controllo della mattina dopo e Rimanda 3 giorni: se l'errore c'e ancora, l'avviso torna.",
+"tipo": "Limite",
+"dove": "Bot",
+"quando": "",
+"imp": "",
+"fonte": "Anni.gs tastoControllo_",
+"nota": ""
+},
+{
 "id": "APP-01",
 "tema": "APP",
 "titolo": "Chi sei",
@@ -1121,6 +1181,18 @@ window.REGOLE = [
 {
 "id": "APP-03",
 "tema": "APP",
+"titolo": "Tieni premuto",
+"regola": "Tenendo premuto un turno (mezzo secondo) si vede chi e gia assente in quel turno: ferie L, LP e salti SP, te compreso. Non mette e non toglie niente. Si vede anche a compilazione chiusa.",
+"tipo": "Manuale",
+"dove": "Bot",
+"quando": "",
+"imp": "",
+"fonte": "app.js chiAssente",
+"nota": ""
+},
+{
+"id": "APP-04",
+"tema": "APP",
 "titolo": "Salvataggi",
 "regola": "I tocchi ravvicinati partono insieme. Se manca la rete restano sul telefono e si riprova da solo (dopo 2, 5, 10, 20, 30 secondi), anche dopo aver chiuso e riaperto.",
 "tipo": "Automatico",
@@ -1131,7 +1203,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "APP-04",
+"id": "APP-05",
 "tema": "APP",
 "titolo": "Tocchi in disordine",
 "regola": "Se due tocchi sullo stesso turno arrivano in disordine, vale il piu recente.",
@@ -1143,7 +1215,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "APP-05",
+"id": "APP-06",
 "tema": "APP",
 "titolo": "Strato veloce",
 "regola": "Lo strato veloce su Cloudflare risponde subito e scrive nel foglio subito dopo. Parla solo con gli indirizzi del foglio scritti nella sua configurazione: per gli altri risponde 404.",

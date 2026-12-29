@@ -179,7 +179,7 @@ flowchart TD
    | URL app web, URL Mini App | Si riempiono al punto 4.3 |
    | Nome sede | Es. *Distaccamento di X*. Compare in fondo alle email e in cima alla pagina ferie |
 3. Foglio **Personale**: grado, cognome e nome, ruolo, gruppo salto, date di inizio e fine servizio, specializzazioni. I fogli Servizio, Listone, Buoni Pasto e Ferie per CT si riempiono da soli.
-4. Fogli **Codici** e **Lavori programmati**: sono esempi, adattateli.
+4. Fogli **Codici** e **Lavori programmati**: sono esempi, adattateli. In Lavori programmati la colonna "Solo nei mesi" (es. "Gen, Mag, Set") serve per i lavori a rotazione tra i turni, come la pulizia docce.
 5. Nel Listone e in Ferie per CT, sostituisci "NOME SEDE" e "(provincia)" con i vostri.
 
 ### 4.2 Bot e canale Telegram
@@ -318,7 +318,12 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
 - **Registrazione con conferma**: chi scrive al bot la prima volta scrive il proprio cognome e tocca il suo nome; gli admin ricevono in privato **Approva / Rifiuta**. Solo dopo l'ID Telegram viene scritto nella tabella. Il canale può essere pubblico: l'elenco dei nomi non si mostra a nessuno. Senza admin nella tabella (prima installazione) il collegamento è diretto.
 - **Avvisi e permessi brevi** (righe 43-45 del foglio Servizio, sotto "Lavori / note del turno", nella colonna del giorno): riga 43 "Avvisi", testo libero, esce nel listone del turno prima. Righe 44 "Entra dopo" e 45 "Esce prima": menu dei nomi di Personale, anche più persone nella stessa cella; l'orario va nella nota della cella. Escono nel listone di quel turno, nel canale, e restano per persona per il riepilogo dell'anno. Il codice della persona nella sua riga non cambia. Non sono cambi di ferie: non vanno mai al CT.
 - **Foglio Log**: una riga per ogni ferie messa o tolta, listone, invio dal bot, controllo, avviso o errore del bot. Si filtra per Tipo. Tiene le ultime 5000 righe.
-- **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin.
+- **Ogni mattina** lo script fa il controllo completo e, se qualcosa non va, scrive in privato agli admin. Sotto ogni avviso ci sono due tasti:
+  - **Fatto**: un avviso ⚠️ non torna più finché il problema resta lo stesso. Un errore ❌ non si spegne per sempre: se c'è ancora, torna la mattina dopo;
+  - **Rimanda 3 giorni**: l'avviso tace per 3 giorni.
+
+  Basta che risponda un admin: i tasti cambiano per tutti. **Riattiva** annulla. `/controllo` mostra sempre tutto, anche gli avvisi già segnati.
+- **Buoni pasto**: l'avviso "non risulta inviato" si spegne da solo quando email al CD e quota mensa del mese scorso sono partite, in automatico o da `/invia`.
 
 ## 7. Aggiornare il codice
 

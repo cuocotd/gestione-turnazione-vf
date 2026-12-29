@@ -266,6 +266,7 @@ function doPost(e) {
       if (dato.indexOf('n|') === 0) tastoNome_(u.callback_query);
       else if (dato.indexOf('a|') === 0) tastoInvia_(u.callback_query);
       else if (dato.indexOf('r|') === 0) tastoRichiesta_(u.callback_query);
+      else if (dato.indexOf('c|') === 0) tastoControllo_(u.callback_query);
       else tastoFerie_(u.callback_query);
     }
     else {
@@ -597,6 +598,46 @@ function inviaPromemoriaFerie_(rg, quando, tipo) {
   }
   tg_('sendMessage', msg);
   log_('Bot', 'INFO', 'Promemoria ferie', '', '', tipo + ' · ' + mese);
+  // l'ultimo giorno, subito dopo: la situazione provvisoria, cosi ci si accorda per tempo sui turni affollati
+  if (tipo === 'ultimo') try { inviaRiepilogoFerie_(rg, d); } catch (err) { console.error('Riepilogo ferie: ' + err); log_('Bot', 'ERRORE', 'Riepilogo ferie', '', '', String(err)); }
+}
+
+/**
+ * Situazione provvisoria delle ferie del mese d (il giorno di chiusura, alle 07:00, nel canale):
+ * per ogni turno con assenti (L, LP, SP) chi c'e. Da quanti assenti scatta il pallino giallo, il turno e segnato.
+ */
+function testoRiepilogoFerie_(rg, d) {
+  const dati = datiMese_({ mese: d.getMonth(), anno: d.getFullYear() }, true);
+  if (!dati) return '';
+  const assenti = CODICI_ASSENTI_(rg), righe = [];
+  let pieni = 0;
+  dati.date.forEach((x, c) => {
+    if (!x || !x.tipo) return;
+    const chi = dati.squadra.filter(p => assenti.indexOf((dati.codici[p.riga] || [])[c] || '') >= 0)
+      .map(p => esc_(nomeBreve_(p.nome)) + ' <i>' + esc_(dati.codici[p.riga][c]) + '</i>');
+    if (!chi.length) return;
+    const pieno = rg.soglia && chi.length >= rg.soglia;
+    if (pieno) pieni++;
+    righe.push((pieno ? '⚠️ ' : '') + '<b>' + x.sett + ' ' + x.giorno + ' ' + (x.tipo === 'D' ? 'Diurno' : 'Notte') + '</b> (' + chi.length + ')  ' + chi.join(', '));
+  });
+  const mese = NOMI_MESI[d.getMonth()] + ' ' + d.getFullYear();
+  if (!righe.length) return '<b>Ferie di ' + mese + ': situazione provvisoria</b>\nPer ora nessuno in ferie o in salto.';
+  let testo = '<b>Ferie di ' + mese + ': situazione provvisoria</b>\n<i>Ferie (' + esc_(rg.codice) + ', LP) e salti (SP) messi finora. ' +
+    'Si cambia fino a stasera: se un turno è affollato, accordatevi.' + (pieni ? ' ⚠️ = ' + rg.soglia + ' o più assenti.' : '') + '</i>\n\n' + righe.join('\n');
+  if (testo.length > 4000) testo = testo.slice(0, 3990) + '\n…';
+  return testo;
+}
+function inviaRiepilogoFerie_(rg, d) {
+  const testo = testoRiepilogoFerie_(rg, d);
+  if (!testo) return;
+  const r = tg_('sendMessage', { chat_id: chatGruppo_(), parse_mode: 'HTML', text: testo, disable_web_page_preview: true });
+  if (!r.ok) throw new Error(JSON.stringify(r));
+  log_('Bot', 'INFO', 'Riepilogo ferie', '', '', NOMI_MESI[d.getMonth()] + ' ' + d.getFullYear());
+}
+/** Dall'editor: manda ora nel canale la situazione provvisoria del mese in compilazione (o del prossimo). */
+function inviaRiepilogoFerie() {
+  const rg = regole_(), oggi = new Date();
+  inviaRiepilogoFerie_(rg, new Date(oggi.getFullYear(), oggi.getMonth() + rg.mesiAvanti, 1));
 }
 
 function provaPromemoriaFerie() { ['vigilia', 'ultimo', 'chiusa'].forEach(t => inviaPromemoriaFerie_(regole_(), new Date(), t)); }
@@ -748,9 +789,11 @@ function turniMese_(m, nome, rg, dati) {
     if (!d || !d.tipo) return;
     const mio = codici[c] || '';
     // gli altri della squadra gia assenti in quel turno (ferie e salti): per il pallino giallo
-    const altri = dati.squadra.filter(p => p.riga !== io.riga && assenti.indexOf((dati.codici[p.riga] || [])[c] || '') >= 0).length;
+    // e chi sono (tieni premuto sul giorno nella pagina): nome breve e codice
+    const chi = dati.squadra.filter(p => p.riga !== io.riga && assenti.indexOf((dati.codici[p.riga] || [])[c] || '') >= 0)
+      .map(p => ({ n: nomeBreve_(p.nome), c: dati.codici[p.riga][c] }));
     turni.push({ g: d.g, giorno: d.giorno, sett: d.sett, tipo: d.tipo,
-      stato: mio === rg.codice ? 'ferie' : mio ? 'occupato' : 'libero', info: mio, altri: altri });
+      stato: mio === rg.codice ? 'ferie' : mio ? 'occupato' : 'libero', info: mio, altri: chi.length, chi: chi });
   });
   return turni;
 }

@@ -479,7 +479,9 @@ function telegramDoc_(chat, blob, didascalia, turno) {
     method: 'post', muteHttpExceptions: true,
     payload: { chat_id: String(chat), caption: didascalia || '', parse_mode: 'HTML', document: blob },
   });
-  if (r.getResponseCode() !== 200) console.error('Telegram doc (' + chat + '): ' + r.getContentText());
+  const ok = r.getResponseCode() === 200;
+  if (!ok) console.error('Telegram doc (' + chat + '): ' + r.getContentText());
+  return ok;
 }
 /**
  * Separatore tra un turno e l'altro: quando un messaggio appartiene a un turno diverso
@@ -517,6 +519,7 @@ function turnoDi_(momento) {
  * Invia il PDF come immagine (si vede subito nella chat). Google crea l'immagine
  * dalla prima pagina del PDF caricato per un momento su Drive, poi il file va nel cestino.
  * Se l'immagine non e pronta entro ~40 secondi, invia il PDF come documento.
+ * Restituisce true se Telegram ha accettato il messaggio.
  */
 function telegramFoto_(chat, pdf, didascalia, turno) {
   let file = null, img = null;
@@ -543,8 +546,9 @@ function telegramFoto_(chat, pdf, didascalia, turno) {
   });
   if (r.getResponseCode() !== 200) {
     console.error('Telegram foto: ' + r.getContentText());
-    telegramDoc_(chat, pdf, didascalia, turno);
+    return telegramDoc_(chat, pdf, didascalia, turno);
   }
+  return true;
 }
 function chatGruppo_() { return PropertiesService.getScriptProperties().getProperty('TELEGRAM_CHAT'); }
 
@@ -583,9 +587,11 @@ function primoTurnoDal_(data, dal, pos) {
  * conOra = false: solo quelli senza ora in colonna E (vanno nel messaggio delle 07:55);
  * conOra = numero: solo quelli con quell'ora in colonna E.
  * I lavori "Primo turno del mese" e "Giorno del mese" vanno sempre e solo al diurno.
+ * Colonna F "Solo nei mesi" (facoltativa): es. "Gen, Mag, Set" o "1, 5, 9". Vuota = tutti i mesi.
+ *   Serve per i lavori a rotazione tra i turni (es. pulizia docce: un mese ogni 4 per turno).
  */
 function lavori_(data, turno, conOra) {
-  const righe = SpreadsheetApp.getActive().getSheetByName('Lavori programmati').getRange('A2:E200').getDisplayValues();
+  const righe = SpreadsheetApp.getActive().getSheetByName('Lavori programmati').getRange('A2:F200').getDisplayValues();
   const giorno = GIORNI[data.getDay()], g = data.getDate();
   const out = [];
   righe.forEach(r => {
@@ -593,6 +599,7 @@ function lavori_(data, turno, conOra) {
     const ora = String(r[4]).trim();
     if (testo === '') return;
     if (conOra === false ? ora !== '' : Number(ora) !== conOra || ora === '') return;
+    if (!nelMese_(r[5], data.getMonth())) return;
     const okTurno = t === 'Entrambi' || t === turno;
     let ok = false;
     if (quando === 'Tutti i giorni' || quando === giorno) ok = okTurno;
@@ -601,6 +608,14 @@ function lavori_(data, turno, conOra) {
     if (ok) out.push(testo);
   });
   return out;
+}
+
+/** "Gen, Mag, Set" / "1, 5, 9" / "" (tutti) -> il mese m (0-11) e compreso? */
+function nelMese_(testo, m) {
+  const p = String(testo || '').toLowerCase().split(/[\s,;\/]+/).filter(String);
+  if (!p.length) return true;
+  const nomi = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  return p.some(x => /^\d+$/.test(x) ? Number(x) === m + 1 : nomi.indexOf(x.slice(0, 3)) === m);
 }
 
 /**
@@ -988,6 +1003,8 @@ function inviaPromemoria_() {
  * - email al Capo distaccamento (Impostazioni, EmailCD) con il PDF della tabella di sinistra (A-AH);
  * - Telegram al gruppo con l'immagine della parte AZ-BA (quota mensa di ognuno e totale).
  * Le righe vuote vengono nascoste, poi il foglio torna al mese che c'era.
+ * Restituisce { email, mensa }: true per ogni parte partita davvero. Ogni parte riuscita si segna (segnaBuoni_,
+ * Anni.gs), da qualunque strada parta l'invio: cosi il controllo del mattino non la chiede piu.
  */
 function inviaBuoni_(m, email, telegram) {
   const ss = SpreadsheetApp.getActive();
@@ -1011,13 +1028,19 @@ function inviaBuoni_(m, email, telegram) {
     nascondiRigheBuoni_(ss);
   }
   const titolo = 'Buoni pasto ' + nomeTurno_() + ' - ' + nomi[mese] + ' ' + anno;
-  if (tabella) MailApp.sendEmail({ to: indirizzo, subject: titolo,
-    body: 'Buongiorno,\nin allegato l\'elenco del personale che ha usufruito del servizio mensa nel mese di ' +
-      nomi[mese] + ' ' + anno + '.\n\n' + firmaEmail_(),
-    attachments: [tabella.setName(titolo + '.pdf')] });
-  if (quote) telegramFoto_(chatGruppo_(), quote.setName('Quote mensa ' + nomi[mese] + ' ' + anno + '.pdf'),
+  const partiti = { email: false, mensa: false };
+  if (tabella) {
+    MailApp.sendEmail({ to: indirizzo, subject: titolo,
+      body: 'Buongiorno,\nin allegato l\'elenco del personale che ha usufruito del servizio mensa nel mese di ' +
+        nomi[mese] + ' ' + anno + '.\n\n' + firmaEmail_(),
+      attachments: [tabella.setName(titolo + '.pdf')] });
+    partiti.email = true;
+    segnaBuoni_(m, 'email');
+  }
+  if (quote) partiti.mensa = telegramFoto_(chatGruppo_(), quote.setName('Quote mensa ' + nomi[mese] + ' ' + anno + '.pdf'),
     '<b>Buoni pasto · ' + nomi[mese] + ' ' + anno + '</b>\n<i>Quota mensa da versare  ·  totale ' + esc_(totale) + '</i>');
-  return true;
+  if (partiti.mensa) segnaBuoni_(m, 'mensa');
+  return partiti;
 }
 
 /* L'invio del giorno 1 ora lo fa giornoUno_ (Anni.gs), dopo aver bloccato il mese scorso. */

@@ -252,8 +252,8 @@
     st.appendChild(document.createTextNode('Turni in ferie: '));
     st.appendChild($('b', '', String(inFerie)));
     st.appendChild($('div', s.prova ? 'prova' : '', s.aperto
-      ? 'Tocca un turno per mettere o togliere ' + s.codice + '. Si può fino al ' + s.fine + '.'
-      : 'Compilazione chiusa. ' + s.prossima));
+      ? 'Tocca un turno per mettere o togliere ' + s.codice + '. Si può fino al ' + s.fine + '. Tieni premuto per vedere chi è già assente.'
+      : 'Compilazione chiusa. ' + s.prossima + ' Tieni premuto un turno per vedere chi è assente.'));
     var p = $('div', 'pillola');
     p.id = 'pillola';
     st.appendChild(p);
@@ -445,10 +445,64 @@
     timer = setTimeout(spedisci, 350);     // i tocchi ravvicinati partono insieme
   }
 
+  /** Tieni premuto su un turno: chi e gia assente (ferie L, LP e salti SP), te compreso. */
+  function chiAssente(g) {
+    var t = S && S.turni && S.turni.filter(function (x) { return x.g === g; })[0];
+    if (!t) return;
+    chiudiFoglio();
+    if (TG && TG.HapticFeedback) try { TG.HapticFeedback.impactOccurred('medium'); } catch (e) {}
+    var fondo = $('div', 'foglio-fondo');
+    fondo.id = 'foglio';
+    var f = $('div', 'foglio');
+    f.setAttribute('role', 'dialog');
+    f.appendChild($('h2', '', (t.tipo === 'D' ? 'Diurno' : 'Notte') + ' · ' + t.sett + ' ' + t.giorno + ' ' + S.mese));
+    if (!t.chi) {
+      f.appendChild($('p', 'vuoto', 'Aggiorna la pagina per vedere chi è assente.'));
+    } else {
+      var chi = t.chi.slice(), mio = statoDi(t);
+      if (mio === 'ferie') chi.unshift({ n: 'Tu', c: S.codice });
+      else if (t.stato === 'occupato' && (t.info === 'LP' || t.info === 'SP')) chi.unshift({ n: 'Tu', c: t.info });
+      if (!chi.length) f.appendChild($('p', 'vuoto', 'Nessuno in ferie o in salto in questo turno.'));
+      else {
+        f.appendChild($('p', 'conta' + (S.soglia && chi.length >= S.soglia ? ' pieno' : ''),
+          chi.length + (chi.length === 1 ? ' assente' : ' assenti') + (S.soglia && chi.length >= S.soglia ? ': turno a rischio (solo avviso)' : '')));
+        var ul = $('ul', 'chi');
+        chi.forEach(function (x) { var li = $('li'); li.appendChild($('span', '', x.n)); li.appendChild($('b', '', x.c)); ul.appendChild(li); });
+        f.appendChild(ul);
+      }
+    }
+    var b = $('button', 'aggiorna chiudi', 'Chiudi');
+    b.id = 'foglio-chiudi';
+    f.appendChild(b);
+    fondo.appendChild(f);
+    document.body.appendChild(fondo);
+  }
+  function chiudiFoglio() { var f = document.getElementById('foglio'); if (f) f.parentNode.removeChild(f); }
+
+  // pressione lunga: 450 ms fermi sul turno; poi il tocco non mette e non toglie le ferie
+  var premuto = { timer: 0, x: 0, y: 0, fatto: false };
+  document.addEventListener('pointerdown', function (ev) {
+    var c = ev.target.closest && ev.target.closest('.turno');
+    premuto.fatto = false;
+    clearTimeout(premuto.timer);
+    if (!c) return;
+    premuto.x = ev.clientX; premuto.y = ev.clientY;
+    premuto.timer = setTimeout(function () { premuto.fatto = true; chiAssente(c.getAttribute('data-g')); }, 450);
+  });
+  document.addEventListener('pointermove', function (ev) {
+    if (Math.abs(ev.clientX - premuto.x) > 10 || Math.abs(ev.clientY - premuto.y) > 10) clearTimeout(premuto.timer);
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { clearTimeout(premuto.timer); }); });
+  document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('.turno')) ev.preventDefault(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') chiudiFoglio(); });
+
   // un solo ascoltatore per tutta la pagina
   document.addEventListener('click', function (ev) {
     var el = ev.target;
     if (!el.closest) return;
+    if (premuto.fatto) { premuto.fatto = false; ev.preventDefault(); return; }   // era una pressione lunga
+    if (el.id === 'foglio' || el.closest('#foglio-chiudi')) { chiudiFoglio(); return; }
+    if (el.closest('#foglio')) return;
     if (el.closest('#chiudi')) { salvaEChiudi(); return; }
     if (el.closest('#riprova-ora')) { riprova.n = 0; spedisci(); return; }
     if (el.closest('#ricarica')) { S = null; carica({ attendi: true }); return; }
