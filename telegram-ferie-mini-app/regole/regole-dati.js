@@ -195,6 +195,18 @@ window.REGOLE = [
 "nota": ""
 },
 {
+"id": "LIS-13",
+"tema": "LIS",
+"titolo": "Dove va chi non e in squadra",
+"regola": "Foglio Listone e listone nel canale: mantenimento (MANT.) va in \"Rinforzo - Altro\" con i rinforzi; Corsi solo il corso. In \"Permessi - Articolo\" va ogni codice di categoria Assenza che non ha un riquadro suo (oggi PR e ART, e i codici nuovi). Congedo, salto, malattia, recupero e missione restano nei loro riquadri. Nel foglio Listone, sotto Permessi - Articolo, ci sono anche le righe \"Entra dopo (in servizio)\" ed \"Esce prima (in servizio)\" dalle righe 44-45 del turno: sono in servizio e non contano come assenti.",
+"tipo": "Calcolo",
+"dove": "Foglio",
+"quando": "",
+"imp": "Codici: Categoria",
+"fonte": "Listone!U31, A36, U36; Codice.gs listoneHtml_",
+"nota": ""
+},
+{
 "id": "CAN-01",
 "tema": "CAN",
 "titolo": "Lavori del giorno",
@@ -1193,6 +1205,18 @@ window.REGOLE = [
 {
 "id": "APP-04",
 "tema": "APP",
+"titolo": "Prova degli admin",
+"regola": "/prova (solo admin, chat privata) apre la propria pagina ferie in prova: sempre aperta, striscia PROVA, i tocchi restano sul telefono. Foglio e strato veloce rifiutano ogni scrittura da una pagina di prova: niente arriva al CT.",
+"tipo": "Sicurezza",
+"dove": "Bot",
+"quando": "",
+"imp": "",
+"fonte": "Anni.gs comandoAdmin_, app.js PROVA, Ferie.gs apiMiniApp_, api.js",
+"nota": ""
+},
+{
+"id": "APP-05",
+"tema": "APP",
 "titolo": "Salvataggi",
 "regola": "I tocchi ravvicinati partono insieme. Se manca la rete restano sul telefono e si riprova da solo (dopo 2, 5, 10, 20, 30 secondi), anche dopo aver chiuso e riaperto.",
 "tipo": "Automatico",
@@ -1203,7 +1227,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "APP-05",
+"id": "APP-06",
 "tema": "APP",
 "titolo": "Tocchi in disordine",
 "regola": "Se due tocchi sullo stesso turno arrivano in disordine, vale il piu recente.",
@@ -1215,7 +1239,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "APP-06",
+"id": "APP-07",
 "tema": "APP",
 "titolo": "Strato veloce",
 "regola": "Lo strato veloce su Cloudflare risponde subito e scrive nel foglio subito dopo. Parla solo con gli indirizzi del foglio scritti nella sua configurazione: per gli altri risponde 404.",

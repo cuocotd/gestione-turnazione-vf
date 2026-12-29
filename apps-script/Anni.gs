@@ -131,11 +131,13 @@ function aggiornaMesi_(oggi, inviaBuoni) {
   const shPrec = foglioMese_(prec.anno, prec.mese);
   if (shPrec) bloccaMese_(shPrec);
 
-  // 2. buoni pasto del mese scorso (una volta sola)
+  // 2. buoni pasto del mese scorso: un solo tentativo automatico, e solo le parti non gia inviate a mano.
+  //    Se qualcosa non parte, dal giorno 4 lo dice il controllo del mattino.
   const chiaveBuoni = Utilities.formatDate(oggi, TZ, 'yyyy-MM');
-  if (inviaBuoni && shPrec && p.getProperty('BUONI_INVIATI') !== chiaveBuoni) {
-    p.setProperty('BUONI_INVIATI', chiaveBuoni);
-    inviaBuoni_(prec, true, true);
+  if (inviaBuoni && shPrec && p.getProperty('BUONI_TENTATI') !== chiaveBuoni) {
+    const mancano = buoniMancanti_(oggi);
+    p.setProperty('BUONI_TENTATI', chiaveBuoni);
+    if (mancano.length) inviaBuoni_(prec, mancano.indexOf('email') >= 0, mancano.indexOf('mensa') >= 0);
   }
 
   // 3. il mese scorso va nell'archivio del suo anno (se e stato compilato)
@@ -171,6 +173,38 @@ function aggiornaMesi_(oggi, inviaBuoni) {
 
   // 7. mesi che si possono scegliere in Buoni Pasto e Ferie per CT, link della Home
   aggiornaSceltaMesi_(ss);
+}
+
+/* ---------- buoni pasto: cosa e gia partito del mese scorso ----------
+ * BUONI_PARTI = { mese: 'yyyy-MM' (il mese del resoconto), email: true, mensa: true }.
+ * BUONI_INVIATI = 'yyyy-MM' del mese in cui si invia: tutto inviato (si puo anche scrivere a mano).
+ */
+
+/** Segna una parte ('email' | 'mensa') partita. Conta solo il mese scorso, gia finito: non un altro mese o quello in corso. */
+function segnaBuoni_(m, parte) {
+  try {
+    const ora = new Date(), prec = spostaMese_(ora.getFullYear(), ora.getMonth(), -1);
+    if (m.anno !== prec.anno || m.mese !== prec.mese) return;
+    const p = PropertiesService.getScriptProperties(), mese = etichettaMese_(m.anno, m.mese);
+    let x = leggiJson_('BUONI_PARTI');
+    if (x.mese !== mese) x = { mese: mese };
+    x[parte] = true;
+    p.setProperty('BUONI_PARTI', JSON.stringify(x));
+    if (!buoniMancanti_(ora).length) p.setProperty('BUONI_INVIATI', etichettaMese_(ora.getFullYear(), ora.getMonth()));
+  } catch (err) { console.error('Buoni inviati: ' + err); }   // l'invio e gia partito: non deve sembrare fallito
+}
+
+/** Le parti del mese scorso non ancora partite: ['email', 'mensa']. L'email conta solo se c'e l'indirizzo del CD. */
+function buoniMancanti_(ora) {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('BUONI_INVIATI') === etichettaMese_(ora.getFullYear(), ora.getMonth())) return [];
+  const prec = spostaMese_(ora.getFullYear(), ora.getMonth(), -1), x = leggiJson_('BUONI_PARTI');
+  const fatto = x.mese === etichettaMese_(prec.anno, prec.mese) ? x : {};
+  return ['email', 'mensa'].filter(k => !fatto[k] && (k !== 'email' || indirizzi_('EmailCD')));
+}
+
+function leggiJson_(chiave) {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(chiave) || '{}') || {}; } catch (err) { return {}; }
 }
 
 /** Blocca un mese: nomi e qualifiche diventano valori fissi (non cambiano piu se cambia Personale), foglio protetto. */
@@ -302,6 +336,14 @@ function compilaSalti_(sh) {
     salto.forEach((s, c) => { if (s === g[0] && griglia[i][c] === '') { griglia[i][c] = 'SP'; cambiato = true; } });
   });
   if (cambiato) sh.getRange('D8:AH25').setValues(griglia);
+}
+
+/**
+ * File appena creato dal modello: i suoi mesi non passano da creaMese_, quindi i salti si scrivono qui.
+ * Solo nei mesi ancora del tutto vuoti e non chiusi: un mese gia iniziato non si tocca.
+ */
+function saltiMesiVuoti_() {
+  mesiAperti_().forEach(x => { if (!bloccato_(x.sh) && meseVuoto_(x.sh)) compilaSalti_(x.sh); });
 }
 
 /** Fogli Servizio in ordine di data, uno dopo l'altro, al posto del primo. */
@@ -555,18 +597,26 @@ function comandiAdmin_() {
     { command: 'invia', description: 'Admin: invia listone, ferie, buoni pasto o quota mensa' },
     { command: 'listone', description: 'Admin: invia ora il listone nel canale' },
     { command: 'controllo', description: 'Admin: controllo completo' },
+    { command: 'prova', description: 'Admin: prova la pagina ferie (non scrive nel foglio)' },
   ] }));
 }
 
 /** Comandi degli admin in chat privata. true se il messaggio era un comando admin. */
 function comandoAdmin_(m) {
-  const cmd = (String(m.text || '').match(/^\/(invia|listone|controllo)\b/i) || [])[1];
+  const cmd = (String(m.text || '').match(/^\/(invia|listone|controllo|prova)\b/i) || [])[1];
   if (!cmd) return false;
   const chat = m.chat.id;
   if (!eAdmin_(m.from.id)) { tg_('sendMessage', { chat_id: chat, text: 'Comando riservato agli admin.' }); return true; }
   const c = cmd.toLowerCase();
   if (c === 'invia') {
     tg_('sendMessage', Object.assign({ chat_id: chat }, schermataInvia_('menu')));
+  } else if (c === 'prova') {
+    // pagina ferie in prova: solo per questo admin, sempre aperta, i tocchi restano sul telefono (niente foglio, niente CT)
+    const url = urlMiniApp_(m.from.id);
+    if (!url) telegram_(chat, '❌ Mancano "URL app web" o "URL Mini App" in Impostazioni, oppure il tuo ID non è nella tabella Telegram.', false);
+    else tg_('sendMessage', { chat_id: chat, parse_mode: 'HTML',
+      text: '<b>🧪 Prova della pagina ferie</b>\nSi apre come sempre, anche a compilazione chiusa. I tocchi restano sul tuo telefono: non vanno nel foglio e non arrivano al CT. Tieni premuto un turno per vedere chi è assente.',
+      reply_markup: { inline_keyboard: [[{ text: '🧪 Apri la prova', web_app: { url: url + '&prova=1' } }]] } });
   } else if (c === 'listone') {
     let esito;
     try { esito = inviaListone() ? '✅ Listone inviato nel canale.' : '❌ Non inviato: ' + (SpreadsheetApp.getActive().getRangeByName('StatoListone').getDisplayValue() || 'listone vuoto'); }
@@ -576,10 +626,12 @@ function comandoAdmin_(m) {
   } else {
     const r = controlli_();
     scriviControllo_(r);
-    const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
-    telegram_(chat, male.length
-      ? '🩺 <b>' + male.length + ' punti da guardare</b>\n' + male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(String(x[2]).slice(0, 300))).join('\n')
-      : '🩺 Tutto a posto (' + r.length + ' controlli).', false);
+    // a richiesta si vede tutto, anche gli avvisi gia segnati (con il tasto per riattivarli)
+    const lista = avvisiControllo_(r), stato = leggiJson_('AVVISI_STATO');
+    const aperti = lista.filter(a => !avvisoFermo_(stato[a.h])).length;
+    if (lista.length) inviaAvvisi_([chat], '🩺 <b>' + puntiDaGuardare_(aperti) + '</b>' +
+      (lista.length > aperti ? ' · gia gestiti: ' + (lista.length - aperti) : ''), lista);
+    else telegram_(chat, '🩺 Tutto a posto (' + r.length + ' controlli).', false);
   }
   return true;
 }
@@ -695,7 +747,10 @@ function eseguiInvio_(cosa, mesi) {
     return { ok: true, testo: '<b>🍽 Buoni pasto ' + esc_(nomi) + '</b>\n' + t };
   }
   if (cosa === 'mensa') {
-    inviaBuoni_(mesi[0], false, true);
+    if (!inviaBuoni_(mesi[0], false, true).mensa) {
+      log_('Invio', 'ERRORE', 'Quota mensa nel canale', '', '', nomi + ' · Telegram ha rifiutato il messaggio');
+      return { ok: false, testo: '❌ <b>Quota mensa ' + esc_(nomi) + ': non inviata</b>\nTelegram ha rifiutato il messaggio. Riprova tra qualche minuto.' };
+    }
     log_('Invio', 'OK', 'Quota mensa nel canale', '', '', nomi);
     return { ok: true, testo: '✅ <b>Quota mensa ' + esc_(nomi) + '</b> inviata nel canale alle ' + ora() + '.' };
   }
@@ -957,6 +1012,7 @@ function aggiornaTurnoD() {
   rinominaFogli_(ss);
   rinominaArchivi_();
   aggiornaMesi_(new Date(), false);
+  try { saltiMesiVuoti_(); } catch (err) { console.error('Salti: ' + err); }   // file nuovo: i mesi gia nel modello
   try { allineaFogliServizio(); } catch (err) { console.error('Dimensioni: ' + err); }
   try { righeAvvisiTutti_(); } catch (err) { console.error('Avvisi: ' + err); }   // righe 43-45: avvisi e permessi brevi
   try { menuQualificaRinforzi_(); } catch (err) { console.error('Qualifica rinforzi: ' + err); }
@@ -984,7 +1040,7 @@ function erroreScript_(html) {
  * CONTROLLO COMPLETO
  * verificaTutto (menu): scrive il risultato nel foglio "Log" (tipo "Controllo").
  * controlloSalute_ (ogni giorno alle 7, dal controllo orario): stesso controllo; se qualcosa non va
- * avvisa l'amministratore in privato su Telegram.
+ * avvisa gli admin in privato su Telegram, con i tasti Fatto e Rimanda per ogni avviso.
  * ===================================================================== */
 function verificaTutto() {
   const r = controlli_();
@@ -1002,9 +1058,124 @@ function controlloSalute_() {
   p.setProperty('SALUTE_GIORNO', oggi);
   const r = controlli_();
   scriviControllo_(r, true);
-  const male = r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE');
-  if (male.length) avvisaAdmin_('🩺 <b>Controllo del ' + nomeTurno_() + '</b>: ' + male.length + ' punti da guardare\n' +
-    male.map(x => (x[0] === 'ERRORE' ? '❌ ' : '⚠️ ') + '<b>' + esc_(x[1]) + '</b>: ' + esc_(x[2])).join('\n'));
+  const tutti = avvisiControllo_(r);
+  let stato = {};
+  conLockBot_(() => {
+    // un problema sparito (o un rinvio scaduto) si dimentica: se torna, si avvisa di nuovo
+    stato = leggiJson_('AVVISI_STATO');
+    Object.keys(stato).forEach(h => { if (!avvisoFermo_(stato[h]) || !tutti.some(a => a.h === h)) delete stato[h]; });
+    p.setProperty('AVVISI_STATO', JSON.stringify(stato));
+  });
+  const lista = tutti.filter(a => !stato[a.h]);
+  if (!lista.length) return;
+  const testa = '🩺 <b>Controllo del ' + nomeTurno_() + '</b>: ' + puntiDaGuardare_(lista.length);
+  log_('Avviso', '', 'Messaggio privato agli admin', '', '', (testa + '\n' + testoAvvisi_(lista, {})).replace(/<[^>]+>/g, ''));
+  inviaAvvisi_(admin_(), testa, lista);
+}
+
+/* ---------- avvisi del controllo: tasti Fatto e Rimanda (solo admin, chat privata) ----------
+ * ⚠️ Fatto: non torna finche il problema resta lo stesso. Rimanda: torna dopo RINVIO_GIORNI.
+ * ❌ non si spegne per sempre: Fatto vale fino al controllo di domattina, Rimanda come sopra.
+ * Se il problema cambia o sparisce e poi torna, l'avviso riparte.
+ * Tasti: "c|f|<E o A>|<numero>|<impronta>" (fatto), "c|r|..." (rimanda), "c|u|..." (riattiva).
+ * AVVISI_STATO = { impronta: { s: 'f' | 'r', fino: 'yyyy-MM-dd' o '', chi } }
+ * AVVISI_MSG = gli ultimi messaggi mandati, per aggiornare i tasti anche agli altri admin.
+ */
+const RINVIO_GIORNI = 3;
+const AVVISI_MAX = 10;   // avvisi in un messaggio: gli altri sono nel Log
+
+const puntiDaGuardare_ = n => n + (n === 1 ? ' punto da guardare' : ' punti da guardare');
+
+/** Gli avvisi di un controllo: [{ e: 'E' | 'A', cosa, dett, h: impronta }]. */
+function avvisiControllo_(r) {
+  return r.filter(x => x[0] === 'ERRORE' || x[0] === 'ATTENZIONE').map(x => {
+    // di norma l'impronta ignora i numeri (ore, date, conteggi), che cambiano anche se il problema e lo stesso
+    const chiave = x[0] + '|' + x[1] + '|' + (x[3] || String(x[2]).replace(/\d+/g, ''));
+    const h = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, chiave, Utilities.Charset.UTF_8)
+      .slice(0, 6).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+    return { e: x[0] === 'ERRORE' ? 'E' : 'A', cosa: x[1], dett: String(x[2]), h: h };
+  });
+}
+
+/** Vero se l'avviso e segnato fatto o rimandato, e il rinvio non e scaduto. */
+function avvisoFermo_(s) { return !!s && (!s.fino || Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd') < s.fino); }
+const giornoBreve_ = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+function statoAvviso_(s) { return (s.s === 'f' ? 'Fatto' : 'Rimandato al ' + giornoBreve_(s.fino)) + (s.chi ? ' · ' + s.chi : ''); }
+
+function testoAvvisi_(lista, stato) {
+  return lista.slice(0, AVVISI_MAX).map((a, i) => (lista.length > 1 ? (i + 1) + '. ' : '') + (a.e === 'E' ? '❌ ' : '⚠️ ') +
+    '<b>' + esc_(a.cosa) + '</b>: ' + esc_(a.dett.slice(0, 300)) +
+    (avvisoFermo_(stato[a.h]) ? ' <i>(' + esc_(statoAvviso_(stato[a.h])) + ')</i>' : '')).join('\n') +
+    (lista.length > AVVISI_MAX ? '\n… e altri ' + (lista.length - AVVISI_MAX) + ': vedi il foglio Log.' : '');
+}
+
+/** I tasti di un messaggio. voci: [[E o A, numero nel messaggio (0 se e uno solo), impronta]]. */
+function tastiAvvisi_(voci, stato) {
+  return { inline_keyboard: voci.map(v => {
+    const coda = '|' + v.join('|'), n = Number(v[1]) ? v[1] + '. ' : '', s = stato[v[2]];
+    return avvisoFermo_(s) ? [tasto_('↩️ ' + n + statoAvviso_(s) + ' · riattiva', 'c|u' + coda)]
+      : [tasto_('✅ ' + n + 'Fatto', 'c|f' + coda), tasto_('⏰ ' + n + 'Rimanda ' + RINVIO_GIORNI + ' giorni', 'c|r' + coda)];
+  }) };
+}
+
+/** Manda gli avvisi con i tasti a ogni chat (senza webhook i tasti non rispondono: solo il testo). */
+function inviaAvvisi_(chat, testa, lista) {
+  const stato = leggiJson_('AVVISI_STATO'), voci = lista.slice(0, AVVISI_MAX).map((a, i) => [a.e, lista.length > 1 ? i + 1 : 0, a.h]);
+  const dati = { parse_mode: 'HTML', text: testa + '\n' + testoAvvisi_(lista, stato), link_preview_options: { is_disabled: true } };
+  if (webhookAttivo_()) dati.reply_markup = tastiAvvisi_(voci, stato);
+  const msg = [];
+  chat.forEach(c => {
+    try { const x = tg_('sendMessage', Object.assign({ chat_id: c }, dati)); if (x.ok) msg.push([String(c), x.result.message_id]); }
+    catch (err) { console.error('Avviso admin: ' + err); }
+  });
+  if (!dati.reply_markup || !msg.length) return;
+  conLockBot_(() => {
+    const giri = leggiJson_('AVVISI_MSG').giri || [];
+    giri.push({ voci: voci, msg: msg });
+    PropertiesService.getScriptProperties().setProperty('AVVISI_MSG', JSON.stringify({ giri: giri.slice(-5) }));
+  });
+}
+
+/** Tocco su Fatto, Rimanda o Riattiva. */
+function tastoControllo_(q) {
+  const risposta = t => tg_('answerCallbackQuery', { callback_query_id: q.id, text: t || '' });
+  if (!q.message || q.message.chat.type !== 'private') return risposta();
+  if (!eAdmin_(q.from.id)) return risposta('Riservato agli admin.');
+  const d = String(q.data).split('|'), azione = d[1], errore = d[2] === 'E', n = Number(d[3]), h = d[4];
+  if (!/^[fru]$/.test(azione) || !/^[0-9a-f]{12}$/.test(h || '')) return risposta();
+  const ora = new Date();
+  const fra = g => Utilities.formatDate(new Date(ora.getFullYear(), ora.getMonth(), ora.getDate() + g, 12), TZ, 'yyyy-MM-dd');
+  const stato = leggiJson_('AVVISI_STATO'), chi = String(nomeAdmin_(q.from)).slice(0, 25);
+  let detto;
+  if (azione === 'u') { delete stato[h]; detto = 'Riattivato: se il problema c\'e ancora, torna domattina.'; }
+  else if (avvisoFermo_(stato[h])) detto = 'Gia segnato: ' + statoAvviso_(stato[h]);   // ci ha pensato prima un altro admin
+  else if (azione === 'f') {
+    stato[h] = { s: 'f', fino: errore ? fra(1) : '', chi: chi };
+    detto = errore ? 'Segnato. Domattina ricontrollo: se l\'errore c\'e ancora, ti riavviso.' : 'Fatto: questo avviso non torna piu.';
+  } else {
+    stato[h] = { s: 'r', fino: fra(RINVIO_GIORNI), chi: chi };
+    detto = 'Rimandato al ' + giornoBreve_(stato[h].fino) + '.';
+  }
+  PropertiesService.getScriptProperties().setProperty('AVVISI_STATO', JSON.stringify(stato));
+  risposta(detto);
+
+  // i tasti di questo messaggio si rifanno da quelli che ha; poi quelli degli altri messaggi con lo stesso avviso
+  const chat = String(q.message.chat.id), id = q.message.message_id;
+  const mostra = (c, m, voci) => { try { tg_('editMessageReplyMarkup', { chat_id: c, message_id: m, reply_markup: tastiAvvisi_(voci, stato) }); } catch (err) {} };
+  const righe = (q.message.reply_markup && q.message.reply_markup.inline_keyboard) || [];
+  mostra(chat, id, righe.map(r => String(r[0].callback_data).split('|').slice(2)));
+  (leggiJson_('AVVISI_MSG').giri || []).filter(g => g.voci.some(v => v[2] === h)).forEach(g =>
+    g.msg.forEach(m => { if (m[0] !== chat || m[1] !== id) mostra(m[0], m[1], g.voci); }));
+
+  const riga = String(q.message.text || '').split('\n').find(x => n ? x.indexOf(n + '. ') === 0 : /^(❌|⚠)/.test(x)) || h;
+  log_('Controllo', 'INFO', azione === 'u' ? 'Avviso riattivato' : 'Avviso: ' + (stato[h].s === 'f' ? 'fatto' : 'rimandato'), '', '', nomeAdmin_(q.from) + ' · ' + riga);
+}
+
+/** Esegue f con il lock del bot, cosi un tocco arrivato nello stesso momento non si perde. Dentro il bot il lock c'e gia. */
+function conLockBot_(f) {
+  if (BOT_LOCK_) return f();
+  const lock = LockService.getScriptLock(), preso = lock.tryLock(20000);
+  try { return f(); } finally { if (preso) lock.releaseLock(); }
 }
 
 /**
@@ -1070,10 +1241,13 @@ function log_(tipo, esito, nome, giorno, turno, dettaglio) {
   } catch (err) { console.error('Log: ' + err); }
 }
 
-/** Tutti i controlli: [esito, cosa, dettaglio], esito = OK | ATTENZIONE | ERRORE | INFO. */
+/**
+ * Tutti i controlli: [esito, cosa, dettaglio, chiave], esito = OK | ATTENZIONE | ERRORE | INFO.
+ * chiave (facoltativa) dice quando e lo stesso problema di ieri, per i tasti Fatto e Rimanda: vedi avvisiControllo_.
+ */
 function controlli_() {
   const out = [], ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties(), ora = new Date();
-  const add = (esito, cosa, dett) => out.push([esito, cosa, dett || '']);
+  const add = (esito, cosa, dett, chiave) => out.push([esito, cosa, dett || '', chiave || '']);
   const prova = (cosa, f) => { try { f(); } catch (err) { add('ERRORE', cosa, 'Il controllo si e fermato: ' + err); } };
 
   // 1. proprieta
@@ -1120,7 +1294,8 @@ function controlli_() {
     add(!giusto ? 'ERRORE' : errRecente || r.pending_update_count > 5 ? 'ATTENZIONE' : 'OK', 'Webhook',
       (giusto ? 'Collegato a questa app web' : 'Collegato a un altro indirizzo: ' + String(r.url).split('?')[0]) +
       ' · in coda: ' + r.pending_update_count +
-      (r.last_error_date ? ' · ultimo errore ' + Utilities.formatDate(new Date(r.last_error_date * 1000), TZ, 'dd/MM HH:mm') + ': ' + r.last_error_message : ' · nessun errore'));
+      (r.last_error_date ? ' · ultimo errore ' + Utilities.formatDate(new Date(r.last_error_date * 1000), TZ, 'dd/MM HH:mm') + ': ' + r.last_error_message : ' · nessun errore'),
+      !giusto ? 'indirizzo' : errRecente ? 'errore ' + r.last_error_date : 'coda');
   });
   prova('Mini App', () => {
     const rg = regole_();
@@ -1195,28 +1370,33 @@ function controlli_() {
     add(manca.length || b2.length ? 'ERRORE' : nomiVecchi.length ? 'ATTENZIONE' : 'OK', 'Fogli Servizio',
       aperti.map(x => x.sh.getName() + (bloccato_(x.sh) ? ' (chiuso)' : '')).join(', ') +
       (manca.length ? ' · MANCANO: ' + manca.join(', ') : '') + (b2.length ? ' · mese in B2 sbagliato: ' + b2.join(', ') : '') +
-      (nomiVecchi.length ? ' · nomi senza anno: ' + nomiVecchi.join(', ') + ' (esegui aggiornaTurnoD)' : ''));
+      (nomiVecchi.length ? ' · nomi senza anno: ' + nomiVecchi.join(', ') + ' (esegui aggiornaTurnoD)' : ''),
+      ['fogli'].concat(manca, b2, nomiVecchi).join(','));
     const prec = spostaMese_(cur.anno, cur.mese, -1), shp = foglioMese_(prec.anno, prec.mese);
     const fatto = p.getProperty('GIORNO_UNO') === Utilities.formatDate(ora, TZ, 'yyyy-MM');
     add(fatto && (!shp || bloccato_(shp)) ? 'OK' : ora.getDate() === 1 ? 'INFO' : 'ATTENZIONE', 'Cambio mese',
       (fatto ? 'Fatto per ' + Utilities.formatDate(ora, TZ, 'MM/yyyy') : 'Non ancora fatto questo mese') +
-      (shp ? ' · ' + shp.getName() + (bloccato_(shp) ? ' chiuso' : ' NON chiuso') : ''));
-    if (ora.getDate() > 3 && p.getProperty('BUONI_INVIATI') !== Utilities.formatDate(ora, TZ, 'yyyy-MM'))
-      add('ATTENZIONE', 'Buoni pasto', 'Il resoconto di ' + NOMI_MESI[prec.mese] + ' non risulta inviato in automatico: se serve, usa il menu "Prova invio/email buoni pasto".');
+      (shp ? ' · ' + shp.getName() + (bloccato_(shp) ? ' chiuso' : ' NON chiuso') : ''),
+      Utilities.formatDate(ora, TZ, 'yyyy-MM') + (fatto ? ' chiusura' : ' cambio'));
+    const mancano = ora.getDate() > 3 ? buoniMancanti_(ora) : [];
+    if (mancano.length) add('ATTENZIONE', 'Buoni pasto', 'Il resoconto di ' + NOMI_MESI[prec.mese] + ' non risulta inviato: ' + (mancano.length > 1 ? 'mancano ' : 'manca ') +
+      mancano.map(k => k === 'email' ? 'l\'email al CD' : 'la quota mensa nel canale').join(' e ') + '. Si manda da /invia.',
+      etichettaMese_(prec.anno, prec.mese));
   });
 
   // 6. i prossimi turni: foglio, squadra, listone
   prova('Prossimi turni', () => {
-    const righe = [];
+    const righe = [], mancano = [];
     let male = false;
     for (let g = 0; g <= 8; g++) {
       const d = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate() + g), pos = posizione_(d);
       if (pos < 2) continue;
       const sh = foglioDi_(d), n = sh ? squadra_(sh).length : 0;
-      if (!sh || !n) male = true;
+      if (!sh || !n) { male = true; mancano.push(Utilities.formatDate(d, TZ, 'yyyy-MM')); }
       righe.push(Utilities.formatDate(d, TZ, 'dd/MM') + (pos === 2 ? ' D' : ' N') + ': ' + (sh ? sh.getName() + ', ' + n + ' in squadra' : 'FOGLIO MANCANTE'));
     }
-    add(male ? 'ERRORE' : 'OK', 'Prossimi turni (9 giorni)', righe.join(' · '));
+    add(male ? 'ERRORE' : 'OK', 'Prossimi turni (9 giorni)', righe.join(' · '),
+      'mesi ' + mancano.filter((x, i) => mancano.indexOf(x) === i).join(','));
     const lis = ss.getSheetByName('Listone'), msg = ss.getRangeByName('MessaggioTelegram').getDisplayValue().trim();
     const stato = ss.getRangeByName('StatoListone').getDisplayValue();
     let html = '';
@@ -1246,7 +1426,8 @@ function controlli_() {
         if (/^#(REF!|ERROR!|NAME\?|VALUE!|DIV\/0!|NUM!)/.test(x)) trovati.push(sh.getName() + '!' + sh.getRange(i + 1, j + 1).getA1Notation() + ' ' + x);
       }));
     });
-    add(trovati.length ? 'ERRORE' : 'OK', 'Errori nelle formule', trovati.length ? trovati.slice(0, 30).join(', ') + (trovati.length > 30 ? ' … (' + trovati.length + ')' : '') : 'Nessun #REF!, #ERROR!, #NAME?, #VALUE!');
+    add(trovati.length ? 'ERRORE' : 'OK', 'Errori nelle formule', trovati.length ? trovati.slice(0, 30).join(', ') + (trovati.length > 30 ? ' … (' + trovati.length + ')' : '') : 'Nessun #REF!, #ERROR!, #NAME?, #VALUE!',
+      trovati.join(','));
   });
 
   // 8. archivio
@@ -1266,7 +1447,7 @@ function controlli_() {
     const rg = regole_(), m = meseAperto_(rg, ora);
     add(m ? 'OK' : 'ATTENZIONE', 'Ferie su Telegram', m
       ? NOMI_MESI[m.mese] + ' ' + m.anno + ': ' + (m.aperto ? 'aperta fino al ' + m.fine : 'chiusa. ' + m.prossima)
-      : 'Il mese da compilare non e nel file');
+      : 'Il mese da compilare non e nel file', Utilities.formatDate(ora, TZ, 'yyyy-MM'));
     const ids = idRighe_().filter(x => x.nome && x.id).length;
     add('INFO', 'Persone collegate al bot', ids + ' nomi con ID Telegram');
   });

@@ -885,7 +885,8 @@ function apiMiniApp_(e) {
     if (d.azione === 'ping') r = { ok: true };
     else {
       const nome = utenteMiniApp_(acc);
-      if (d.azione === 'imposta') {
+      if (d.prova && d.azione !== 'stato') r = { errore: 'Pagina di prova: non scrive nel foglio.' };   // /prova degli admin
+      else if (d.azione === 'imposta') {
         r = impostaFerie_(nome, Array.isArray(d.lista) ? d.lista.slice(0, 62) : []);
         if (d.via === 'cf' && acc.u && r.rifiuti && r.rifiuti.length) avvisaRifiuti_(acc.u, r.rifiuti);
       }

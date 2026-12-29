@@ -69,6 +69,8 @@ export async function onRequestPost(ctx) {
   const chiave = await sha256(api + '|' + corpo.u + '|' + corpo.k);
   if (Math.random() < 0.02) ctx.waitUntil(pulizia(db));
 
+  // pagina di prova (/prova degli admin): solo lettura, niente coda e niente stato salvato con tocchi finti
+  if (corpo.prova && corpo.azione !== 'stato') return json({ errore: 'Pagina di prova: non scrive nel foglio.' });
   if (corpo.azione === 'imposta') return imposta(ctx, db, api, chiave, corpo);
   return stato(ctx, db, api, chiave, corpo, !!(d.attendi || d.fresco));
 }

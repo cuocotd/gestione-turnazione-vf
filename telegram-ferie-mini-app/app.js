@@ -31,7 +31,9 @@
     k: /^[0-9a-f]{40}$/.test(q.get('k') || '') ? q.get('k') : '',
     initData: (TG && TG.initData) || ''
   };
-  var CACHE = 'turnod-ferie|' + api.slice(-16) + '|' + (ACC.u || 'tg');
+  var PROVA = q.get('prova') === '1';            // /prova degli admin: i tocchi restano qui, niente foglio
+  var finto = {};                               // tocchi della prova: g -> true (ferie) / false (libero)
+  var CACHE = 'turnod-ferie|' + api.slice(-16) + '|' + (ACC.u || 'tg') + (PROVA ? '|prova' : '');
   var CODA = CACHE + '|coda';
   var VELOCE = /^https?:$/.test(location.protocol);
   try { if (sessionStorage.getItem('gtvf-diretto') === '1') VELOCE = false; } catch (e) {}
@@ -114,6 +116,7 @@
   /** Chiamata al foglio: prima /api (strato veloce), altrimenti Apps Script direttamente. */
   function chiedi(dati) {
     dati.u = ACC.u; dati.k = ACC.k; dati.initData = ACC.initData;
+    if (PROVA) dati.prova = true;
     var mio = ++seq;
     attivita(1);
     var diretto = function () { return richiesta(api + '?api=1', dati); };
@@ -155,6 +158,7 @@
 
   function statoDi(t) {
     if (t.stato === 'occupato') return 'occupato';
+    if (PROVA && ha(finto, t.g)) return finto[t.g] ? 'ferie' : 'libero';
     if (ha(voglio, t.g)) return voglio[t.g] ? 'ferie' : 'libero';
     if (ha(inViaggio, t.g)) return inViaggio[t.g] ? 'ferie' : 'libero';
     return t.stato;
@@ -175,6 +179,8 @@
         ? 'Niente rete: ' + n + mod + ' in attesa su questo telefono'
         : 'Non ancora salvato · riprovo tra ' + sec + ' s';
       bottone = 'Riprova ora';
+    } else if (PROVA) {
+      cls = 'quasi'; testo = 'Prova: niente va nel foglio';
     } else if (n) {
       cls = 'lavoro'; testo = 'Salvo ' + n + mod + '…';
     } else if (aggiorno) {
@@ -208,7 +214,7 @@
   function chiudi() {
     if (TG && TG.HapticFeedback) try { TG.HapticFeedback.notificationOccurred('success'); } catch (e) {}
     var b = document.getElementById('chiudi');
-    if (b) { b.textContent = 'Salvato'; b.disabled = true; }
+    if (b) { b.textContent = PROVA ? 'Fine prova' : 'Salvato'; b.disabled = true; }
     setTimeout(function () {
       if (TG && TG.close) try { TG.close(); return; } catch (e) {}
       try { window.close(); } catch (e) {}
@@ -243,6 +249,7 @@
     fermaAttesa();
     var app = document.getElementById('app');
     app.textContent = '';
+    if (PROVA) app.appendChild($('div', 'prova-banner', 'PROVA · i tocchi restano su questo telefono: non vanno nel foglio e non arrivano al CT.'));
     app.appendChild($('h1', '', 'Ferie · ' + s.mese + ' ' + s.anno));
     app.appendChild($('div', 'sub', [s.nome, s.turno, s.sede].filter(Boolean).join(' · ')));
     if (s.turno) document.title = 'Ferie · ' + s.turno;
@@ -251,7 +258,7 @@
     var st = $('div', 'stato' + (s.aperto ? '' : ' chiuso'));
     st.appendChild(document.createTextNode('Turni in ferie: '));
     st.appendChild($('b', '', String(inFerie)));
-    st.appendChild($('div', s.prova ? 'prova' : '', s.aperto
+    st.appendChild($('div', s.prova ? 'prova' : '', (s.aperto || PROVA)
       ? 'Tocca un turno per mettere o togliere ' + s.codice + '. Si può fino al ' + s.fine + '. Tieni premuto per vedere chi è già assente.'
       : 'Compilazione chiusa. ' + s.prossima + ' Tieni premuto un turno per vedere chi è assente.'));
     var p = $('div', 'pillola');
@@ -389,7 +396,7 @@
   /** Spedisce i tocchi in attesa: una richiesta alla volta, tutti insieme. */
   function spedisci() {
     timer = null;
-    if (inViaggio || !chiavi(voglio).length || !S || !S.turni) return;
+    if (PROVA || inViaggio || !chiavi(voglio).length || !S || !S.turni) return;
     clearTimeout(riprova.timer);
     riprova.quando = 0;
     inViaggio = voglio;
@@ -432,6 +439,14 @@
     var t = S && S.turni && S.turni.filter(function (x) { return x.g === g; })[0];
     if (!t) return;
     if (t.stato === 'occupato') { avviso('Qui c\'è ' + t.info + ': si cambia solo nel foglio.'); return; }
+    if (PROVA) {
+      finto[g] = statoDi(t) !== 'ferie';
+      if (finto[g] === (t.stato === 'ferie')) delete finto[g];
+      if (statoDi(t) === 'ferie' && pieno(t, 'ferie')) avviso('In questo turno siete ' + ((Number(t.altri) || 0) + 1) + ' assenti: non è negata, ma è a rischio.', true);
+      if (TG && TG.HapticFeedback) try { TG.HapticFeedback.selectionChanged(); } catch (e) {}
+      disegna();
+      return;
+    }
     if (!S.aperto) { avviso('Compilazione chiusa per questo mese.'); return; }
     voglio[g] = statoDi(t) !== 'ferie';
     if (voglio[g] && pieno(t, 'ferie')) avviso('In questo turno siete ' + ((Number(t.altri) || 0) + 1) + ' assenti: non è negata, ma è a rischio.', true);
@@ -532,7 +547,7 @@
     if (vecchio && !vecchio.errore && vecchio.turni) { S = vecchio; S._seq = 0; dallaCache = true; }
   } catch (e) {}
   // tocchi rimasti in sospeso dall'ultima volta (pagina chiusa o rete persa): si rimandano
-  var coda = leggiCoda();
+  var coda = PROVA ? null : leggiCoda();
   if (coda && S && coda.chiave === S.chiave) voglio = coda.tocchi;
   else if (coda) { try { localStorage.removeItem(CODA); } catch (e) {} }
   carica({});

@@ -164,8 +164,7 @@ flowchart TD
 
    | Cella | Cosa scrivere |
    |---|---|
-   | Turno | La lettera: A, B, C o D. Compare in menu, listone, PDF, email e bot |
-   | Sfasamento ciclo, Data di riferimento | Decidono i giorni di lavoro del turno. Dopo averli scritti, controlla nel foglio Servizio del mese corrente che D e N cadano nei vostri giorni |
+   | Turno | La lettera, dal menu: A, B, C o D. Decide da sola i giorni di lavoro e i gruppi di salto (es. B1-B8), e compare in menu, listone, PDF, email e bot. Poi controlla nel foglio Servizio del mese corrente che D e N cadano nei vostri giorni |
    | Valore buono pasto | In euro |
    | Responsabile sede | Stampato in testa al Listone |
    | Email CT, Email Capo distaccamento | Dove arrivano i PDF delle ferie e dei buoni pasto. Più indirizzi separati da virgola |
@@ -313,7 +312,8 @@ Per spegnerlo basta togliere l'indirizzo da `API_VELOCI`: la pagina torna a chia
   - `/invia`: menu con i tasti per inviare a mano, con conferma prima e resoconto dopo (Rinvia / Chiudi):
     listone del prossimo turno nel canale, ferie al CT per email, buoni pasto al CD per email, quota mensa nel canale;
   - `/listone`: invia ora il listone;
-  - `/controllo`: controllo completo.
+  - `/controllo`: controllo completo;
+  - `/prova`: apre la propria pagina ferie in prova, anche a compilazione chiusa. I tocchi restano sul telefono: non vanno nel foglio né al CT.
   Per provare il calendario fuori dai giorni di compilazione (solo prima di andare in produzione): esegui `apriFeriePerProva` dall'editor di Apps Script (2 ore, le L messe sono vere).
 - **Registrazione con conferma**: chi scrive al bot la prima volta scrive il proprio cognome e tocca il suo nome; gli admin ricevono in privato **Approva / Rifiuta**. Solo dopo l'ID Telegram viene scritto nella tabella. Il canale può essere pubblico: l'elenco dei nomi non si mostra a nessuno. Senza admin nella tabella (prima installazione) il collegamento è diretto.
 - **Avvisi e permessi brevi** (righe 43-45 del foglio Servizio, sotto "Lavori / note del turno", nella colonna del giorno): riga 43 "Avvisi", testo libero, esce nel listone del turno prima. Righe 44 "Entra dopo" e 45 "Esce prima": menu dei nomi di Personale, anche più persone nella stessa cella; l'orario va nella nota della cella. Escono nel listone di quel turno, nel canale, e restano per persona per il riepilogo dell'anno. Il codice della persona nella sua riga non cambia. Non sono cambi di ferie: non vanno mai al CT.
@@ -396,7 +396,7 @@ Da lì ogni modifica su GitHub si pubblica da sola in un minuto.
 | Il calendario dice "Prima collegati" | La persona deve scrivere `/start` al bot e toccare il suo nome |
 | Un nome non compare tra quelli da scegliere | Deve essere in Personale e nella tabella Telegram di Impostazioni, senza un ID già scritto |
 | "Indirizzo non valido" nel calendario | Riaprirlo dal bot con `/ferie`: il link è personale |
-| I giorni D/N sono sbagliati | Correggi Sfasamento ciclo e Data di riferimento in Impostazioni |
+| I giorni D/N sono sbagliati | Controlla la lettera del turno in Impostazioni, cella Turno |
 | Il controllo dice che la pagina ferie non risponde | Controlla URL Mini App e prova il collegamento dalla pagina di installazione |
 | La pagina ferie è lenta | Il controllo completo dice se lo strato veloce è attivo e, se no, cosa manca (sezione 5.1) |
 | "Non ancora salvato · riprovo" | Rete assente o Google lento: le modifiche restano sul telefono e partono da sole. Non serve ritoccare |
@@ -408,6 +408,7 @@ Da lì ogni modifica su GitHub si pubblica da sola in un minuto.
 | Cartella | Cosa c'è | Dove va |
 |---|---|---|
 | `apps-script/` | `Codice.gs`, `Anni.gs`, `Ferie.gs`, `appsscript.json` | Estensioni → Apps Script del file Google |
+| `installatore/` | Il modulo che crea il file di un nuovo turno già compilato ([istruzioni](installatore/LEGGIMI.md)). In prova | Un progetto a parte su script.google.com |
 | `functions/` | `api.js`: lo strato veloce (facoltativo, sezione 5.1) | Cloudflare Pages, da solo |
 | `telegram-ferie-mini-app/` | Pagina ferie (`index.html`, `app.js`, `stile.css`, `config.js`), pagina di installazione (`installa/`), guida per la squadra (`guida/`), guida per gli admin (`admin/`), stile comune di queste pagine (`sito.css`), intestazioni di sicurezza (`_headers`) | Cloudflare Pages |
 

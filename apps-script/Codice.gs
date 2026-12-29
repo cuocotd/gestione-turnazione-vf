@@ -394,11 +394,17 @@ function listoneHtml_() {
   const t1 = tel('T1'), t2 = tel('T2');
   if (t1 || t2) out.push(box_('Telefoni', [[t1 && '<b>T1</b>  ' + t1, t2 && '<b>T2</b>  ' + t2].filter(String).join('   ·   ')]));
 
-  const rinf = righe.filter(r => r.voce === 'Rinforzi').map(r => r.nome + ' (' + esc_(r.cod) + ')').join(', ');
-  const fuori = [['Rinforzi', rinf], ['Salto', cod('SP')], ['Congedo', cod('L', 'LP')],
+  // come nel foglio Listone: mantenimento con i rinforzi ("Rinforzo - Altro"); ogni altra assenza senza riquadro
+  // suo (permesso, articolo, codici nuovi di categoria Assenza) va in "Permessi - Articolo"
+  const rinf = righe.filter(r => r.voce === 'Rinforzi' || r.voce === 'Mantenimento').map(r => r.nome + ' (' + esc_(r.cod) + ')').join(', ');
+  const categoria = {};
+  SpreadsheetApp.getActive().getSheetByName('Codici').getRange('A2:C60').getDisplayValues().forEach(x => { if (x[0]) categoria[String(x[0]).trim()] = String(x[2]).trim(); });
+  const propri = ['L', 'LP', 'M-INF', 'SP', 'Ro', 'RC', 'Mis'];
+  const permessi = chi(r => categoria[r.cod] === 'Assenza' && propri.indexOf(r.cod) < 0 && r.voce !== 'Corso' && r.voce !== 'Mantenimento');
+  const fuori = [['Rinforzo / altro', rinf], ['Salto', cod('SP')], ['Congedo', cod('L', 'LP')],
                  ['Malattia', cod('M-INF')], ['Recupero', cod('Ro', 'RC')],
-                 ['Corso', chi(r => r.voce === 'Corso' || r.voce === 'Mantenimento')],
-                 ['Missione', cod('Mis')], ['Permesso', cod('PR', 'ART')]].filter(x => x[1]);
+                 ['Corso', chi(r => r.voce === 'Corso')],
+                 ['Missione', cod('Mis')], ['Permessi / articolo', permessi]].filter(x => x[1]);
   if (fuori.length) out.push(box_('Non in squadra', fuori.map(x => '<b>' + x[0] + '</b>  ' + x[1])));
 
   if (lavori.length) out.push(box_('Lavori', lavori.map(voceLavoro_)));
