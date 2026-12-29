@@ -1206,7 +1206,7 @@ window.REGOLE = [
 "id": "APP-04",
 "tema": "APP",
 "titolo": "Prova degli admin",
-"regola": "/prova (solo admin, chat privata) apre la propria pagina ferie in prova: sempre aperta, striscia PROVA, i tocchi restano sul telefono. Foglio e strato veloce rifiutano ogni scrittura da una pagina di prova: niente arriva al CT.",
+"regola": "/prova (solo admin, chat privata) apre la propria pagina ferie in prova: sempre aperta, striscia PROVA, il mese senza ferie messe (L e LP tolte, i salti restano), i tocchi restano sul telefono. Foglio e strato veloce rifiutano ogni scrittura da una pagina di prova: niente arriva al CT.",
 "tipo": "Sicurezza",
 "dove": "Bot",
 "quando": "",

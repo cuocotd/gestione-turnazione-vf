@@ -249,7 +249,7 @@
     fermaAttesa();
     var app = document.getElementById('app');
     app.textContent = '';
-    if (PROVA) app.appendChild($('div', 'prova-banner', 'PROVA · i tocchi restano su questo telefono: non vanno nel foglio e non arrivano al CT.'));
+    if (PROVA) app.appendChild($('div', 'prova-banner', 'PROVA · mese senza ferie messe (i salti restano). I tocchi restano su questo telefono: non vanno nel foglio e non arrivano al CT.'));
     app.appendChild($('h1', '', 'Ferie · ' + s.mese + ' ' + s.anno));
     app.appendChild($('div', 'sub', [s.nome, s.turno, s.sede].filter(Boolean).join(' · ')));
     if (s.turno) document.title = 'Ferie · ' + s.turno;
@@ -341,6 +341,21 @@
 
   /* ---------- lettura del mese ---------- */
 
+  /** Prova: il mese come se nessuno avesse ancora messo ferie (L e LP tolte a tutti, i salti restano). */
+  function senzaFerie(r) {
+    if (!PROVA || !r || !r.turni) return r;
+    var via = [r.codice || 'L', 'LP'];
+    r.turni = r.turni.map(function (t) {
+      var x = Object.assign({}, t);
+      if (x.stato === 'ferie' || (x.stato === 'occupato' && x.info === 'LP')) { x.stato = 'libero'; x.info = ''; }
+      if (x.chi) x.chi = x.chi.filter(function (c) { return via.indexOf(c.c) < 0; });
+      x.altri = x.chi ? x.chi.length : 0;
+      return x;
+    });
+    r.inFerie = 0;
+    return r;
+  }
+
   /** Nuovo stato: vale solo se e piu recente dell'ultimo applicato. */
   function applica(r) {
     if (r._seq < ultimoSeq) return false;
@@ -348,7 +363,7 @@
     if (r._veloce) veloce = true;
     if (r.avviso) avviso(r.avviso, true);
     if (r.errore && S && !S.errore && !dallaCache) { avviso(r.errore, true); return false; }
-    S = r;
+    S = senzaFerie(r);
     dallaCache = false;
     if (!r.errore) { try { localStorage.setItem(CACHE, JSON.stringify(r)); } catch (e) {} }
     disegna();
@@ -544,7 +559,7 @@
   // l'ultimo stato visto si mostra subito (e si puo gia toccare), poi arriva quello vero
   try {
     var vecchio = JSON.parse(localStorage.getItem(CACHE) || 'null');
-    if (vecchio && !vecchio.errore && vecchio.turni) { S = vecchio; S._seq = 0; dallaCache = true; }
+    if (vecchio && !vecchio.errore && vecchio.turni) { S = senzaFerie(vecchio); S._seq = 0; dallaCache = true; }
   } catch (e) {}
   // tocchi rimasti in sospeso dall'ultima volta (pagina chiusa o rete persa): si rimandano
   var coda = PROVA ? null : leggiCoda();
