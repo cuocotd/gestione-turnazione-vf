@@ -278,7 +278,7 @@ sequenceDiagram
 ```
 
 - **Il foglio resta l'unica verità.** Se rifiuta un turno (per esempio qualcuno ci ha appena scritto un salto), la pagina si corregge e il bot avvisa la persona in chat.
-- **Cosa tiene Cloudflare.** Una copia del mese di ogni persona: nome, turni, codici. Le copie si cancellano da sole dopo 45 giorni. Le leggi solo con il link personale firmato dal bot.
+- **Cosa tiene Cloudflare.** Una copia del mese di ogni persona: nome, turni, codici. Le copie si cancellano da sole dopo 7 giorni, e subito se il foglio non riconosce più la persona. Le leggi solo con il link personale firmato dal bot, e senza rileggere il foglio solo per 12 ore.
 - **Quando si accende.** Solo sul sito di chi lo attiva e solo per i fogli che quella persona elenca. Su un sito di altri, la pagina chiama direttamente il proprio foglio: funziona uguale, solo più lenta. Per averlo, fate la vostra copia del sito (sezione 9).
 
 Per attivarlo sul **proprio** progetto Cloudflare Pages (5 minuti, gratis):

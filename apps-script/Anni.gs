@@ -520,10 +520,12 @@ function puliziaAnno_(anno) {
     if (String(r[1]).trim() === '') return;
     if (r[5] instanceof Date && r[5] < inizio) via.push(String(r[1]).trim()); else tenute.push(r);
   });
+  // l'ID Telegram si toglie solo a chi esce davvero: chi ha cambiato grado ha un'altra riga attiva con lo stesso nome
+  const restano = new Set(tenute.map(r => String(r[1]).trim()).filter(String));
   if (via.length) {
     while (tenute.length < righe.length) tenute.push(new Array(16).fill(''));
     rng.setValues(tenute);
-    try { idRighe_().forEach(x => { if (via.indexOf(x.nome) >= 0) idSvuota_(x.i); }); } catch (err) { console.error('Tabella Telegram: ' + err); }
+    try { idRighe_().forEach(x => { if (via.indexOf(x.nome) >= 0 && !restano.has(x.nome)) idSvuota_(x.i); }); } catch (err) { console.error('Tabella Telegram: ' + err); }
   }
   // lo storico dei rinforzi tiene solo l'anno nuovo (quelli vecchi sono nell'archivio)
   const st = storicoRinforzi_(), ultima = st.getLastRow();
@@ -533,7 +535,7 @@ function puliziaAnno_(anno) {
     if (v.length) st.getRange(2, 1, v.length, 3).setValues(v);
   }
   avvisaAdmin_('🧹 <b>Inizio ' + anno + '</b>: Personale pulito.' +
-    (via.length ? '\nTolti: ' + via.map(esc_).join(', ') : '\nNessuno da togliere.'));
+    (via.length ? '\nTolti: ' + via.map(n => esc_(n) + (restano.has(n) ? ' (solo la riga vecchia: resta col grado nuovo)' : '')).join(', ') : '\nNessuno da togliere.'));
 }
 
 /* ---------- avvisi all'amministratore ---------- */
@@ -1232,11 +1234,17 @@ function filtroLog_(sh) {
   if (!sh.getFilter()) sh.getRange('A:G').createFilter();
 }
 
+/**
+ * Testo che arriva da fuori (Telegram: nomi, note, avvisi) scritto in una cella sempre come testo:
+ * se comincia con = + - @ il foglio lo prenderebbe per una formula. L'apostrofo davanti non si vede.
+ */
+function testo_(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v; }
+
 /** Una riga nel Log. tipo: Ferie | Controllo | Listone | Mese | Avviso. */
 function log_(tipo, esito, nome, giorno, turno, dettaglio) {
   try {
     const sh = foglioLog_();
-    sh.appendRow([new Date(), tipo, esito || '', nome || '', giorno || '', turno || '', String(dettaglio || '').slice(0, 2000)]);
+    sh.appendRow([new Date(), tipo, testo_(esito || ''), testo_(nome || ''), giorno || '', turno || '', testo_(String(dettaglio || '').slice(0, 2000))]);
     if (sh.getLastRow() > LOG_MAX + 200) sh.deleteRows(2, sh.getLastRow() - 1 - LOG_MAX);
   } catch (err) { console.error('Log: ' + err); }
 }
@@ -1354,6 +1362,7 @@ function controlli_() {
     ScriptApp.getProjectTriggers().forEach(t => { conta[t.getHandlerFunction()] = (conta[t.getHandlerFunction()] || 0) + 1; });
     const attesi = { controlloFineTurno: 2, lavoriMattino: 1, avvisiOrari: 1, bottoneHome: 1 };
     delete conta.riprovaListone;   // tentativo del listone a +5 minuti: c'e solo quando serve
+    delete conta.secondoControllo;   // secondo controllo del listone (08:10 / 20:10): c'e solo prima di una fine turno
     const male = Object.keys(attesi).filter(k => (conta[k] || 0) !== attesi[k]).map(k => k + ' ' + (conta[k] || 0) + ' invece di ' + attesi[k]);
     const extra = Object.keys(conta).filter(k => !(k in attesi));
     add(male.length ? 'ERRORE' : extra.length ? 'ATTENZIONE' : 'OK', 'Trigger di questo progetto',

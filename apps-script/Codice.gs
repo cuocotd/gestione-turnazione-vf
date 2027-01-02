@@ -34,9 +34,11 @@ function onOpen() {
     .addItem('Vai alla Home', 'vaiHome')
     .addItem('Vai al mese corrente', 'vaiMeseCorrente')
     .addItem('Vai al Listone', 'vaiListone')
+    .addItem('Stampa listone (PDF, 2 pagine A4)', 'stampaListone')
     .addSeparator()
     .addItem('Invia listone su Telegram ora', 'inviaListone')
     .addItem('Aggiorna Google Calendar', 'aggiornaCalendario')
+    .addItem('Aggiorna scadenze del mese (Home)', 'aggiornaScadenze')
     .addSeparator()
     .addItem('Codici fuori ruolo: avviso invece di blocco', 'consentiCodiciFuoriRuolo')
     .addItem('Nascondi righe vuote (Servizio, Buoni Pasto, Ferie)', 'aggiornaRigheBuoni')
@@ -82,9 +84,39 @@ function consentiCodiciFuoriRuolo() {
  * lo stesso mese viene messo anche nell'altra scheda. (Rinforzi è annuale.)
  * In Ferie per CT si nascondono le colonne dei giorni senza turno, come nell'originale.
  */
+/**
+ * Data listone: si sceglie nella Home (DataListone) oppure scrivendo una data sopra "Servizio del" nel foglio
+ * Listone (DataListoneFoglio, cella gialla con una formula). La data scritta li' passa nella Home e la formula
+ * torna subito al suo posto (mostra la data del turno del listone). Cancellare quella cella = prossimo turno.
+ */
+const FORMULA_DATA_LISTONE = '=IF(BM1="";"";BM1)';   // una data vera (formato "dddd dd/mm/yyyy"): col doppio clic si apre il calendario
+function sincronizzaDataListone_(e) {
+  const ss = e.source, a = ss.getRangeByName('DataListone'), b = ss.getRangeByName('DataListoneFoglio');
+  if (!a || !b) return false;
+  const r = e.range;
+  if (r.getSheet().getSheetId() !== b.getSheet().getSheetId() ||
+      b.getRow() < r.getRow() || b.getRow() > r.getLastRow() || b.getColumn() < r.getColumn() || b.getColumn() > r.getLastColumn()) return false;
+  const v = b.getValue();
+  if (v instanceof Date) a.setValue(new Date(v.getFullYear(), v.getMonth(), v.getDate()));
+  else if (v === '' || v === null) a.clearContent();
+  else { try { ss.toast('Scrivi una data, es. 02/01/2027. Cancella la cella per tornare al prossimo turno.', 'Data listone', 8); } catch (err) {} }
+  b.setFormula(FORMULA_DATA_LISTONE);
+  // scegliendo o incollando una data il foglio puo cambiare carattere: si rimette quello del listone
+  try { (b.getMergedRanges()[0] || b).setFontFamily('Arial').setFontSize(12).setNumberFormat('dd/mm/yyyy').setHorizontalAlignment('center'); } catch (err) {}
+  return true;
+}
+/** Svuota la data scelta a mano: il listone torna al prossimo turno (e la cella del Listone riavrà la sua formula). */
+function svuotaDataListone_(ss) {
+  ss = ss || SpreadsheetApp.getActive();
+  const a = ss.getRangeByName('DataListone'), b = ss.getRangeByName('DataListoneFoglio');
+  if (a) a.clearContent();
+  if (b && b.getFormula() === '') b.setFormula(FORMULA_DATA_LISTONE);
+}
+
 const CELLE_MESE = { 'Buoni Pasto': 'Y1', 'Ferie per CT': 'U1' };
 function onEdit(e) {
   const r = e.range, sh = r.getSheet(), nome = sh.getName();
+  if (sincronizzaDataListone_(e)) return;
   // un nome aggiunto/tolto nei fogli Servizio o in Personale: aggiorna le righe visibili di Buoni Pasto
   if ((nome.indexOf('Servizio ') === 0 && r.getColumn() <= 3) || nome === 'Personale') {
     SpreadsheetApp.flush();
@@ -211,6 +243,7 @@ function stripTime_(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDat
  */
 function controlloFineTurno() {
   try { fineTurno_(); } catch (err) { console.error('Fine turno: ' + err); }
+  try { programmaSecondoControllo_(new Date()); } catch (err) { console.error('Secondo controllo: ' + err); }
   try { inviaPromemoria_(); } catch (err) { console.error('Note: ' + err); }
   giornoUno_(true);
 }
@@ -227,6 +260,11 @@ function fineTurno_() {
   const finito = turnoFinito_(ora);
   if (!finito) return;
   const p = PropertiesService.getScriptProperties();
+  // a ogni fine turno la data scelta a mano si toglie sempre (anche se il listone era gia partito o l'invio fallisce)
+  if (p.getProperty('FINE_TURNO_DATA') !== finito.chiave) {
+    svuotaDataListone_();
+    p.setProperty('FINE_TURNO_DATA', finito.chiave);
+  }
   if (p.getProperty('FINE_TURNO') === finito.chiave) return;
   // (prima qui la primissima volta si saltava il turno appena finito: ora il punto di partenza lo salva aggiornaTurnoD)
   const lock = LockService.getDocumentLock();
@@ -242,7 +280,7 @@ function fineTurno_() {
     let motivo = '';
     try {
       // a fine turno vale sempre il prossimo turno: una data scelta a mano nella Home si toglie
-      SpreadsheetApp.getActive().getRangeByName('DataListone').clearContent();
+      svuotaDataListone_();
       if (inviaListone()) {
         p.setProperty('FINE_TURNO', finito.chiave);
         // se avevi gia ricevuto l'avviso, ti dice che alla fine e partito
@@ -272,6 +310,40 @@ function fineTurno_() {
   }
 }
 
+/**
+ * SECONDO CONTROLLO del listone, 10 minuti dopo la fine del turno (08:10 / 20:10).
+ * Il trigger delle 08:05 / 20:05 Google lo avvia con +/- 15 minuti; questo invece e un avvio unico a un'ora precisa
+ * (di solito entro un paio di minuti), fissato dal controllo orario e dal controllo di fine turno.
+ * Se il listone e gia partito non fa niente (fineTurno_ lo invia una volta sola per turno).
+ */
+const ANTICIPO_LISTONE = 10 * 60000;   // il listone puo partire fino a 10 minuti prima della fine del turno
+function secondoControllo() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'secondoControllo').forEach(t => ScriptApp.deleteTrigger(t));
+  try { fineTurno_(); } catch (err) { console.error('Fine turno (secondo controllo): ' + err); }
+  try { inviaPromemoria_(); } catch (err) { console.error('Note: ' + err); }
+  giornoUno_(true);
+  try { programmaSecondoControllo_(new Date()); } catch (err) {}
+}
+
+/** Fissa l'avvio unico di secondoControllo 10 minuti dopo la prossima fine di un turno D (se e entro 3 ore). */
+function programmaSecondoControllo_(ora) {
+  const oggi = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate());
+  const fini = [];
+  for (let k = -1; k <= 1; k++) {
+    const g = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() + k);
+    if (posizione_(g) === 2) fini.push(new Date(g.getFullYear(), g.getMonth(), g.getDate(), 20));       // diurno
+    if (posizione_(g) === 3) fini.push(new Date(g.getFullYear(), g.getMonth(), g.getDate() + 1, 8));    // notturno
+  }
+  const quando = fini.map(f => new Date(f.getTime() + 10 * 60000)).find(q => q > ora && q - ora < 3 * 3600000);
+  if (!quando) return;
+  const p = PropertiesService.getScriptProperties(), chiave = String(quando.getTime());
+  const gia = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'secondoControllo');
+  if (gia && p.getProperty('SECONDO_CONTROLLO') === chiave) return;
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'secondoControllo').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('secondoControllo').timeBased().at(quando).create();
+  p.setProperty('SECONDO_CONTROLLO', chiave);
+}
+
 /** Un nuovo tentativo del listone tra 5 minuti (trigger che si usa una volta e poi si cancella). */
 function programmaRiprova_() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'riprovaListone').forEach(t => ScriptApp.deleteTrigger(t));
@@ -282,7 +354,7 @@ function riprovaListone() {
   fineTurno_();
 }
 
-/** Il turno D finito da 5 minuti a 6 ore fa: { data, tipo, fine, chiave } o null. */
+/** Il turno D che finisce entro 10 minuti o e finito da meno di 6 ore: { data, tipo, fine, chiave } o null. */
 function turnoFinito_(ora) {
   const oggi = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate());
   const ieri = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() - 1);
@@ -291,15 +363,29 @@ function turnoFinito_(ora) {
     { data: ieri, tipo: 'NOTTURNO', fine: new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate(), 8), ok: posizione_(ieri) === 3 },
     { data: ieri, tipo: 'DIURNO', fine: new Date(ieri.getFullYear(), ieri.getMonth(), ieri.getDate(), 20), ok: posizione_(ieri) === 2 },
   ];
-  const t = casi.find(c => c.ok && ora - c.fine >= 5 * 60000 && ora - c.fine < 6 * 3600000);
+  // da 10 minuti prima della fine (il trigger delle 08:05 puo partire alle 07:50) fino a 6 ore dopo
+  const t = casi.find(c => c.ok && ora - c.fine >= -ANTICIPO_LISTONE && ora - c.fine < 6 * 3600000);
   if (!t) return null;
   t.chiave = Utilities.formatDate(t.data, TZ, 'yyyy-MM-dd') + ' ' + t.tipo;
   return t;
 }
 
-function inviaListone() {
+/**
+ * Il turno del listone (Listone!BM1) dipende da ADESSO() e il foglio ricalcola solo quando qualcosa cambia:
+ * una scrittura in una cella di appoggio (BM8) lo obbliga a ricalcolare prima di leggere.
+ */
+function ricalcolaListone_(ss) {
+  try { ss.getSheetByName('Listone').getRange('BM8').setValue(new Date()); } catch (err) {}
   SpreadsheetApp.flush();
+}
+/** Ora di fine del turno (DIURNO 20:00 dello stesso giorno, NOTTURNO 08:00 del giorno dopo). */
+function fineDelTurno_(data, tipo) {
+  return new Date(data.getFullYear(), data.getMonth(), data.getDate() + (tipo === 'NOTTURNO' ? 1 : 0), tipo === 'NOTTURNO' ? 8 : 20);
+}
+
+function inviaListone() {
   const ss = SpreadsheetApp.getActive();
+  ricalcolaListone_(ss);
   const anteprima = ss.getRangeByName('MessaggioTelegram').getDisplayValue().trim();
   if (anteprima === '') {
     // niente da inviare (data fuori dall'anno del file o giorno senza turno): spiega il motivo
@@ -313,6 +399,13 @@ function inviaListone() {
   const prossimo = ss.getRangeByName('DataListone').getDisplayValue() === '';   // non una data scelta a mano
   const sh = ss.getSheetByName('Listone');
   const turnoListone = { data: sh.getRange('BM1').getValue(), tipo: sh.getRange('BM2').getDisplayValue() };
+  // senza data scelta a mano il listone e del prossimo turno: se mostra un turno gia finito, il foglio non ha ricalcolato
+  if (prossimo && turnoListone.data instanceof Date && fineDelTurno_(turnoListone.data, turnoListone.tipo) <= new Date(Date.now() + ANTICIPO_LISTONE)) {
+    const motivo = 'Il foglio mostra ancora il turno del ' + Utilities.formatDate(turnoListone.data, TZ, 'dd/MM') + ' (gia finito): ricalcolo non avvenuto, riprovo.';
+    console.log('Listone non inviato: ' + motivo);
+    try { ss.toast(motivo, 'Listone non inviato', 15); } catch (err) {}
+    return false;
+  }
   const esito = telegram_(chat, listoneHtml_(), turnoListone);
   if (!esito.ok) throw new Error('Telegram ha risposto: ' + esito.errore);
   // le note di quel turno erano nel listone: quelle in attesa non vanno rimandate a inizio turno
@@ -328,7 +421,7 @@ function inviaListone() {
     if (resto.length !== lista.length) p.setProperty('PROMEMORIA', JSON.stringify(resto));
   } catch (err) { console.error('Note: ' + err); }
   // inviato: la data scelta nella Home si svuota e il listone torna al prossimo turno
-  ss.getRangeByName('DataListone').clearContent();
+  svuotaDataListone_(ss);
   return true;
 }
 
@@ -592,7 +685,10 @@ function primoTurnoDal_(data, dal, pos) {
  * Lavori del foglio "Lavori programmati" per il turno D del giorno indicato.
  * conOra = false: solo quelli senza ora in colonna E (vanno nel messaggio delle 07:55);
  * conOra = numero: solo quelli con quell'ora in colonna E.
- * I lavori "Primo turno del mese" e "Giorno del mese" vanno sempre e solo al diurno.
+ * "Primo turno del mese": sempre e solo al primo diurno del mese.
+ * "Ogni turno": a ogni turno D (diurno, notturno o entrambi, colonna C) nei mesi della colonna F.
+ * "Giorno del mese": solo in quel giorno esatto (colonna B, vuota = 1) e col turno della colonna C;
+ *   se quel giorno il turno D non e in servizio, per quel mese non si fa.
  * Colonna F "Solo nei mesi" (facoltativa): es. "Gen, Mag, Set" o "1, 5, 9". Vuota = tutti i mesi.
  *   Serve per i lavori a rotazione tra i turni (es. pulizia docce: un mese ogni 4 per turno).
  */
@@ -610,7 +706,8 @@ function lavori_(data, turno, conOra) {
     let ok = false;
     if (quando === 'Tutti i giorni' || quando === giorno) ok = okTurno;
     else if (quando === 'Primo turno del mese') ok = turno === 'Diurno' && primoTurnoDal_(data, 1, 2) === g;
-    else if (quando === 'Giorno del mese') ok = turno === 'Diurno' && primoTurnoDal_(data, Number(r[1]) || 1, 2) === g;
+    else if (quando === 'Giorno del mese') ok = okTurno && g === (Number(r[1]) || 1);
+    else if (quando === 'Ogni turno') ok = okTurno;   // ogni turno D (col turno della colonna C) nei mesi scelti
     if (ok) out.push(testo);
   });
   return out;
@@ -656,12 +753,14 @@ function avvisiOrari() {
   // senza webhook (bot che legge i comandi da solo) i comandi /nota si leggono qui, una volta all'ora
   if (!webhookAttivo_()) { try { leggiComandi_(); } catch (err) { console.error('Comandi: ' + err); } }
   try { fineTurno_(); } catch (err) { console.error('Fine turno: ' + err); }
+  try { programmaSecondoControllo_(new Date()); } catch (err) { console.error('Secondo controllo: ' + err); }
   try { inviaPromemoria_(); } catch (err) { console.error('Note: ' + err); }
   try { if (typeof cambioRegoleFerie_ === 'function') cambioRegoleFerie_(); } catch (err) { console.error('Regole ferie: ' + err); }
   try { if (typeof avvisoFerie_ === 'function') avvisoFerie_(); } catch (err) { console.error('Avviso ferie: ' + err); }
   try { if (typeof promemoriaFerie_ === 'function') promemoriaFerie_(); } catch (err) { console.error('Promemoria ferie: ' + err); }
   try { giornoUno_(); } catch (err) { console.error('Giorno 1: ' + err); }
   try { controlloSalute_(); } catch (err) { console.error('Controllo: ' + err); }
+  try { aggiornaScadenze(); } catch (err) { console.error('Scadenze: ' + err); }
   const ora = new Date();
   const h = Number(Utilities.formatDate(ora, TZ, 'H'));
   let giorno = ora, turno = null;
@@ -738,6 +837,88 @@ function esportaPdf_(sh, intervallo, verticale, unaPagina) {
   return r.getBlob();
 }
 
+/**
+ * Stampa del listone: un PDF A4 di due pagine, pronto da stampare.
+ * Pagina 1 = il listone (A1:AD55). Pagina 2 = le qualifiche in servizio (AV:BJ), con un titolo.
+ * Lavora su una copia temporanea con i soli valori (il foglio vero non cambia); il PDF va nella cartella del file.
+ */
+const STAMPA_P1 = { col: [1, 30], righe: [1, 55] };
+const STAMPA_P2 = { col: [48, 62], righe: [1, 30] };
+
+function stampaListone() {
+  const ss = SpreadsheetApp.getActive(), ui = SpreadsheetApp.getUi();
+  const lis = ss.getSheetByName('Listone');
+  if (lis.getRange('BM4').getDisplayValue() === '') {
+    ui.alert('Il listone e vuoto: scegli una data nella Home o sopra "Servizio del" nel Listone o aspetta il prossimo turno.');
+    return;
+  }
+  const f = pdfListone_(ss, lis);
+  const html = HtmlService.createHtmlOutput(
+    '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">' +
+    '<p>Il PDF del listone e pronto (2 pagine A4).</p>' +
+    '<p><a href="' + esc_(f.getUrl()) + '" target="_blank" rel="noopener" ' +
+    'style="display:inline-block;padding:8px 14px;background:#18181b;color:#fff;border-radius:6px;text-decoration:none">Apri e stampa</a></p>' +
+    '<p style="color:#555;font-size:12px">Si apre in Drive: usa l\'icona della stampante. Il file "' + esc_(f.getName()) +
+    '" sta nella cartella del foglio e viene sostituito alla prossima stampa.</p></div>').setWidth(380).setHeight(200);
+  ui.showModalDialog(html, 'Stampa listone');
+}
+
+/** Crea (o sostituisce) il PDF di stampa e restituisce il file Drive. */
+function pdfListone_(ss, lis) {
+  const tmp = SpreadsheetApp.create('tmp stampa listone');
+  try {
+    const p1 = copiaValori_(lis, tmp, 'Pagina 1');
+    const p2 = copiaValori_(lis, tmp, 'Pagina 2');
+    tmp.deleteSheet(tmp.getSheets()[0]);
+    soloArea_(p1, STAMPA_P1);
+    soloArea_(p2, STAMPA_P2);
+    p2.getImages().forEach(i => i.remove());   // i loghi stanno nella prima pagina
+    p1.getRange('E4:K4').setBackground(null);   // il giallo della data serve solo a schermo
+    // titolo della seconda pagina
+    const tipo = lis.getRange('BM2').getDisplayValue();
+    const giorno = Utilities.formatDate(lis.getRange('BM1').getValue(), TZ, 'dd/MM/yyyy');
+    const c0 = STAMPA_P2.col[0], larg = STAMPA_P2.col[1] - c0 + 1;
+    p2.getRange(2, c0, 1, larg).merge().setValue('Qualifiche in servizio')
+      .setFontFamily('Arial').setFontSize(14).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
+    p2.getRange(4, c0, 1, larg).merge().setValue(nomeTurno_() + '  ·  ' + giorno + '  ·  ' + (tipo === 'NOTTURNO' ? 'Notturno' : 'Diurno'))
+      .setFontFamily('Arial').setFontSize(11).setHorizontalAlignment('center').setVerticalAlignment('middle');
+    SpreadsheetApp.flush();
+    const url = 'https://docs.google.com/spreadsheets/d/' + tmp.getId() + '/export?format=pdf' +
+      '&size=A4&portrait=true&scale=4&gridlines=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED' +
+      '&horizontal_alignment=CENTER&vertical_alignment=TOP' +
+      '&top_margin=0.4&bottom_margin=0.4&left_margin=0.4&right_margin=0.4';
+    const r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('Esportazione PDF non riuscita: ' + r.getResponseCode());
+    const nome = 'Listone da stampare - ' + nomeTurno_() + '.pdf';
+    const cartelle = DriveApp.getFileById(ss.getId()).getParents();
+    const cartella = cartelle.hasNext() ? cartelle.next() : DriveApp.getRootFolder();
+    const vecchi = cartella.getFilesByName(nome);
+    while (vecchi.hasNext()) vecchi.next().setTrashed(true);
+    return cartella.createFile(r.getBlob().setName(nome));
+  } finally {
+    DriveApp.getFileById(tmp.getId()).setTrashed(true);
+  }
+}
+
+/** Copia il foglio nel file temporaneo e ci scrive sopra i valori come si vedono (le formule li' non funzionerebbero). */
+function copiaValori_(sh, dest, nome) {
+  const c = sh.copyTo(dest).setName(nome);
+  const righe = Math.max(STAMPA_P1.righe[1], STAMPA_P2.righe[1]), col = STAMPA_P2.col[1];
+  const vis = sh.getRange(1, 1, righe, col).getDisplayValues();
+  c.getRange(1, 1, righe, col).clearContent().setNumberFormat('@').setValues(vis);
+  return c;
+}
+
+/** Nasconde tutto quello che sta fuori dall'area di stampa. */
+function soloArea_(sh, a) {
+  const maxC = sh.getMaxColumns(), maxR = sh.getMaxRows();
+  sh.showColumns(1, maxC); sh.showRows(1, maxR);
+  if (a.col[0] > 1) sh.hideColumns(1, a.col[0] - 1);
+  if (a.col[1] < maxC) sh.hideColumns(a.col[1] + 1, maxC - a.col[1]);
+  if (a.righe[0] > 1) sh.hideRows(1, a.righe[0] - 1);
+  if (a.righe[1] < maxR) sh.hideRows(a.righe[1] + 1, maxR - a.righe[1]);
+}
+
 /** mesi: [{ anno, mese }]. */
 function inviaFerie_(mesi, motivo, email, telegram) {
   const conAnno = m => NOMI_MESI[m.mese] + ' ' + m.anno;   // ogni mese col suo anno (dicembre 2026 e gennaio 2027)
@@ -748,9 +929,24 @@ function inviaFerie_(mesi, motivo, email, telegram) {
     (motivo === 'aggiornato' ? 'Aggiornato il ' + Utilities.formatDate(new Date(), TZ, 'dd/MM') : esc_(motivo)) +
     '  ·  ' + nomeTurno_() + '</i>'));
   const a = emailCT_();
-  if (email && a) MailApp.sendEmail({ to: a, subject: titolo,
-    body: 'Buongiorno,\nin allegato il programma ferie del ' + nomeTurno_() + ' (' + motivo + ').\n\n' + firmaEmail_(),
-    attachments: pdf });
+  if (email && a) {
+    MailApp.sendEmail({ to: a, subject: titolo,
+      body: 'Buongiorno,\nin allegato il programma ferie del ' + nomeTurno_() + ' (' + motivo + ').\n\n' + firmaEmail_(),
+      attachments: pdf });
+    segnaFerieCT_(mesi, motivo);   // solo dopo che Gmail l'ha presa: per le scadenze in Home
+  }
+}
+
+/** Ricorda l'ultimo invio delle ferie al CT e, se c'era il mese prossimo, che l'invio mensile e fatto. */
+function segnaFerieCT_(mesi, motivo) {
+  try {
+    const p = PropertiesService.getScriptProperties(), oggi = new Date();
+    const dopo = spostaMese_(oggi.getFullYear(), oggi.getMonth(), 1);
+    p.setProperty('FERIE_CT_ULTIMO', JSON.stringify({ quando: oggi.getTime(), motivo: String(motivo || ''),
+      mesi: mesi.map(m => NOMI_MESI[m.mese].slice(0, 3) + ' ' + m.anno).join(', ') }));
+    if (mesi.some(m => m.anno === dopo.anno && m.mese === dopo.mese))
+      p.setProperty('FERIE_CT_MENSILE', etichettaMese_(oggi.getFullYear(), oggi.getMonth()));
+  } catch (err) { console.error('Ferie CT segnate: ' + err); }
 }
 
 /**
@@ -802,11 +998,9 @@ function controlloFerie_(fineDiurno) {
     const fra4 = new Date(oggi.getTime() + 4 * 86400000);
     ultimoPrima16 = fra4.getMonth() !== m || fra4.getDate() >= 16;
   }
-  if (cambiati.length) {
-    inviaFerie_(cambiati, 'aggiornato', true, true);
-  } else if (ultimoPrima16) {
-    inviaFerie_([prossimo], 'invio mensile', true, false);
-  }
+  if (cambiati.length) inviaFerie_(cambiati, 'aggiornato', true, true);
+  // l'invio mensile parte anche se nello stesso turno e cambiato il mese corrente (prima lo saltava)
+  if (ultimoPrima16 && cambiati.indexOf(prossimo) < 0) inviaFerie_([prossimo], 'invio mensile', true, false);
   p.setProperty('IMPRONTA_FERIE_L', JSON.stringify(nuova));
 }
 
@@ -975,7 +1169,7 @@ function scriviNotaFoglio_(data, testo) {
     const c = date.findIndex(d => d instanceof Date && stripTime_(d) === stripTime_(data));
     if (c < 0) return false;
     const cella = sh.getRange(42, 4 + c), ora = String(cella.getDisplayValue()).trim();
-    cella.setValue(ora ? ora + '\n' + testo : testo);
+    cella.setValue(testo_(ora ? ora + '\n' + testo : testo));
     return true;
   } catch (err) {
     console.error('Nota nel foglio: ' + err);
@@ -1294,7 +1488,7 @@ function scriviAvvisoFoglio_(d, testo) {
   const c = date.findIndex(x => x instanceof Date && stripTime_(x) === stripTime_(d));
   if (c < 0) return false;
   const cella = sh.getRange(RIGA_AVVISI, 4 + c), ora = String(cella.getDisplayValue()).trim();
-  cella.setValue(ora ? ora + '\n' + testo : testo);
+  cella.setValue(testo_(ora ? ora + '\n' + testo : testo));
   return true;
 }
 
@@ -1328,4 +1522,98 @@ function gestisciAvviso_(m) {
   rispondi_(gruppo, m.message_id, 'Avviso salvato per <b>' + Utilities.formatDate(d, TZ, 'dd/MM/yyyy') + '</b>.\n<i>' +
     (prima ? 'Esce nel listone del turno prima: ' + esc_(etichettaTurno_(prima)) + '.' : 'Esce nel listone del turno prima.') + '</i>');
   return true;
+}
+
+/* =====================================================================
+ * HOME: SCADENZE E INVII DEL MESE (righe 35-45, colonne B-M)
+ * Le cose del mese corrente che escono dal turno (email al CD e al CT, messaggi nel canale) e le date delle ferie,
+ * in ordine di data. Lo stato viene da quello che lo script ha segnato davvero dopo ogni invio:
+ * una data passata senza segno resta "Non risulta", mai "Fatto".
+ * Si aggiorna ogni ora (avvisiOrari) e dal menu.
+ * ===================================================================== */
+
+const SCADENZE = { riga: 35, righe: 8 };   // titolo in riga 35, intestazioni in 36, eventi da 37, nota sotto
+
+function scadenze_(oggi) {
+  const p = PropertiesService.getScriptProperties();
+  const a = oggi.getFullYear(), m = oggi.getMonth(), chiave = etichettaMese_(a, m);
+  const oggi0 = new Date(a, m, oggi.getDate()).getTime();
+  const mese = (d) => NOMI_MESI[d.getMonth()] + ' ' + d.getFullYear();
+  const prec = new Date(a, m - 1, 1), dopo = new Date(a, m + 1, 1);
+  const out = [];
+  // fatto: true / false; nota: testo al posto dello stato (es. manca l'indirizzo)
+  const ev = (giorno, ora, cosa, chi, fatto, nota) => out.push({ d: new Date(a, m, giorno), ora: ora, cosa: cosa, chi: chi, fatto: fatto, nota: nota || '' });
+
+  // 1. buoni pasto del mese scorso (giorno 1, dopo il listone delle 08:05)
+  const x = leggiJson_('BUONI_PARTI'), tutto = p.getProperty('BUONI_INVIATI') === chiave;
+  const parti = x.mese === etichettaMese_(prec.getFullYear(), prec.getMonth()) ? x : {};
+  ev(1, '08:10', 'Email buoni pasto di ' + mese(prec) + ' (PDF firmato)', 'Capo distaccamento · email',
+    tutto || !!parti.email, indirizzi_('EmailCD') ? '' : 'Manca EmailCD in Impostazioni');
+  ev(1, '08:10', 'Quota mensa di ' + mese(prec), 'Canale', tutto || !!parti.mensa);
+
+  // 2. ferie su Telegram (regole in Impostazioni, FerieRegole)
+  if (typeof regole_ === 'function') {
+    const rg = regole_(), chiude = giornoChiusura_(rg, oggi);
+    const fermo = p.getProperty('CAMBIO_REGOLE_FERIE') ? 'Fermo: cambio regole in attesa' : '';
+    const comp = mese(new Date(a, m + rg.mesiAvanti, 1));
+    const segno = (k) => p.getProperty('FERIE_' + k) === chiave;
+    ev(rg.apertura, '09:00', 'Si aprono le ferie di ' + comp + ' (fino al ' + chiude + ')', 'Canale', segno('AVVISO'));
+    if (chiude > rg.apertura) {
+      if (chiude - 1 > rg.apertura) ev(chiude - 1, '07:00', 'Promemoria ferie: domani si chiude', 'Canale', segno('VIGILIA'), fermo);
+      ev(chiude, '07:00', 'Ultimo giorno ferie + situazione provvisoria', 'Canale', segno('ULTIMO'), fermo);
+    }
+    if (chiude >= rg.apertura) ev(chiude + 1, 'notte', 'Ferie chiuse: da ora si cambiano solo tramite un admin', 'Canale', segno('CHIUSA'), fermo);
+  }
+
+  // 3. programma ferie del mese prossimo al CT: a fine dell'ultimo diurno prima del 16
+  if (foglioDi_(dopo)) {
+    let g = 15;
+    while (g > 0 && posizione_(new Date(a, m, g)) !== 2) g--;
+    if (g > 0) ev(g, '20:00', 'Email programma ferie di ' + mese(dopo) + ' (invio mensile)', 'CT · email',
+      p.getProperty('FERIE_CT_MENSILE') === chiave, emailCT_() ? '' : 'Manca EmailCT in Impostazioni');
+  }
+  out.sort((u, v) => u.d - v.d || u.ora.localeCompare(v.ora));
+
+  // stato di ognuno
+  let prossimo = false;
+  out.forEach(e => {
+    const giorno = e.d.getTime();
+    if (e.fatto) { e.stato = '✓ Fatto'; e.tipo = 'ok'; return; }
+    if (e.nota) { e.stato = e.nota; e.tipo = 'no'; return; }
+    if (giorno < oggi0) { e.stato = '⚠ Non risulta'; e.tipo = 'no'; return; }
+    if (giorno === oggi0) { e.stato = 'Oggi'; e.tipo = 'oggi'; prossimo = true; return; }
+    e.stato = prossimo ? 'In programma' : '▶ Prossimo'; e.tipo = prossimo ? '' : 'prossimo'; prossimo = true;
+  });
+
+  // 4. aggiornamenti delle ferie al CT (quando cambiano le L): non hanno data, si mostra l'ultimo
+  let u = {};
+  try { u = JSON.parse(p.getProperty('FERIE_CT_ULTIMO') || '{}') || {}; } catch (err) {}
+  out.push({ quando: 'Fine turno', cosa: 'Se cambiano le ferie del mese (dal 16 anche del prossimo): PDF aggiornato', chi: 'CT · email + canale',
+    stato: u.quando ? 'Ultimo: ' + Utilities.formatDate(new Date(u.quando), TZ, 'dd/MM HH:mm') + ' (' + u.mesi + ')' : 'Nessun invio registrato', tipo: '' });
+  return out;
+}
+
+/** Scrive le scadenze in Home. Da menu e ogni ora. */
+function aggiornaScadenze() {
+  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('Home');
+  if (!sh || ss.getRangeByName('ArchivioAnno')) return;
+  const oggi = new Date(), lista = scadenze_(oggi).slice(0, SCADENZE.righe);
+  const r0 = SCADENZE.riga, n = SCADENZE.righe;
+  if (sh.getMaxRows() < r0 + n + 2) return;   // la parte in Home non c'e (file vecchio): non tocca nulla
+  const gg = GIORNI_BREVI;
+  const val = [], col = [], bold = [];
+  for (let i = 0; i < n; i++) {
+    const e = lista[i];
+    if (!e) { val.push(['', '', '', '', '', '', '', '', '', '', '', '']); col.push(Array(12).fill('#1e2838')); bold.push(Array(12).fill('normal')); continue; }
+    const quando = e.quando || (gg[e.d.getDay()] + ' ' + Utilities.formatDate(e.d, TZ, 'd/MM') + ' · ' + e.ora);
+    val.push([quando, e.cosa, '', '', '', '', '', e.chi, '', e.stato, '', '']);
+    const c = e.tipo === 'ok' ? '#2e7d32' : e.tipo === 'no' ? '#b71c1c' : e.tipo === 'oggi' ? '#e65100' : e.tipo === 'prossimo' ? '#1e2838' : '#6b727f';
+    const riga = Array(12).fill('#1e2838'); riga[0] = '#6b727f'; riga[7] = '#6b727f'; riga[9] = c; col.push(riga);
+    const b = Array(12).fill('normal'); b[0] = 'bold'; if (e.tipo === 'prossimo' || e.tipo === 'oggi' || e.tipo === 'no') b[9] = 'bold'; bold.push(b);
+  }
+  const area = sh.getRange(r0 + 2, 2, n, 12);
+  area.setValues(val).setFontColors(col).setFontWeights(bold);
+  sh.getRange(r0, 10).setValue(NOMI_MESI[oggi.getMonth()] + ' ' + oggi.getFullYear());
+  sh.getRange(r0 + n + 2, 2).setValue('Aggiornato ' + Utilities.formatDate(oggi, TZ, 'dd/MM HH:mm') +
+    ' · si aggiorna da solo ogni ora · "Fatto" solo se lo script ha registrato l\'invio');
 }

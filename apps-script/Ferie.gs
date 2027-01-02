@@ -116,7 +116,7 @@ function idRighe_() {
                       admin: String(x[3]).toUpperCase() === 'TRUE' || String(x[3]).toUpperCase() === 'VERO' }));
 }
 /** Scrive "valori" nella riga i della tabella, dalla colonna col (0 = Nome, 1 = ID, 2 = Nome su Telegram). */
-function idScrivi_(i, col, valori) { tabellaId_().offset(i, col, 1, valori.length).setValues([valori]); }
+function idScrivi_(i, col, valori) { tabellaId_().offset(i, col, 1, valori.length).setValues([valori.map(testo_)]); }   // nomi da Telegram: sempre testo
 function idSvuota_(i) {
   const id = String(tabellaId_().offset(i, 1).getDisplayValue()).trim();
   if (id) CacheService.getScriptCache().removeAll(['nome' + id, 'membro' + id]);   // la Mini App non lo riconosce piu subito
@@ -882,19 +882,30 @@ function apiMiniApp_(e) {
     const acc = { u: /^\d{1,15}$/.test(String(d.u || '')) ? String(d.u) : '',
                   k: /^[0-9a-f]{40}$/.test(String(d.k || '')) ? String(d.k) : '',
                   initData: String(d.initData || '').slice(0, 4096) };
+    // indirizzo personale con firma giusta: solo a lui si puo scrivere in chat dei tocchi persi
+    const firmato = !!(acc.u && acc.k && firmaMiniApp_(acc.u) === acc.k);
     if (d.azione === 'ping') r = { ok: true };
+    else if (d.azione === 'abbandona') {
+      // lo strato veloce ha smesso di riprovare (foglio fermo troppo a lungo): lo si dice alla persona
+      if (d.via === 'cf' && firmato) avvisaRifiuti_(acc.u, ['Non sono riuscito a salvare ' + (Number(d.n) || 1) + ' tocchi nel foglio (il foglio non rispondeva).']);
+      r = { ok: true };
+    }
     else {
-      const nome = utenteMiniApp_(acc);
-      if (d.prova && d.azione !== 'stato') r = { errore: 'Pagina di prova: non scrive nel foglio.' };   // /prova degli admin
-      else if (d.azione === 'imposta') {
-        r = impostaFerie_(nome, Array.isArray(d.lista) ? d.lista.slice(0, 62) : []);
-        if (d.via === 'cf' && acc.u && r.rifiuti && r.rifiuti.length) avvisaRifiuti_(acc.u, r.rifiuti);
-      }
+      let nome;
+      try { nome = utenteMiniApp_(acc); }
+      catch (err) { nome = null; r = { errore: String(err && err.message || err), accesso: true }; }   // non riconosciuto: definitivo
+      if (r) { /* errore di accesso */ }
+      else if (d.prova && d.azione !== 'stato') r = { errore: 'Pagina di prova: non scrive nel foglio.', definitivo: true };   // /prova degli admin
+      else if (d.azione === 'imposta') r = impostaFerie_(nome, Array.isArray(d.lista) ? d.lista.slice(0, 62) : []);
       else if (d.azione === 'tocca') r = impostaFerie_(nome, [{ g: String(d.g || ''), ferie: null }]);   // pagina vecchia
       else r = statoMiniApp_(nome, !!d.fresco);
+      if (d.via === 'cf' && d.azione === 'imposta' && firmato) {
+        if (r.rifiuti && r.rifiuti.length) avvisaRifiuti_(acc.u, r.rifiuti);
+        else if (r.errore && !r.riprova) avvisaRifiuti_(acc.u, [r.errore]);   // rifiuto definitivo di tutti i tocchi
+      }
     }
   } catch (err) {
-    r = { errore: String(err && err.message || err) };
+    r = { errore: String(err && err.message || err), riprova: true };   // errore imprevisto (tempo scaduto, servizio Google): si riprova
   }
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -982,15 +993,15 @@ function statoMiniApp_(nome, fresco, dati) {
  */
 function impostaFerie_(nome, lista) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) return { errore: 'Il foglio e occupato, riprova tra poco.' };
+  if (!lock.tryLock(20000)) return { errore: 'Il foglio e occupato, riprova tra poco.', riprova: true };
   try {
     const rg = regole_(), m = meseAperto_(rg, new Date());
-    if (!m) return { errore: 'Il mese da compilare non c\'e ancora nel file.' };
+    if (!m) return { errore: 'Il mese da compilare non c\'e ancora nel file.', definitivo: true };
     const dati = datiMese_(m, true);
     const stato = () => statoMiniApp_(nome, false, dati);
     if (!m.aperto) { const s = stato(); s.messaggio = 'Compilazione chiusa per questo mese.'; s.rifiuti = lista.length ? [s.messaggio] : []; return s; }
     const io = dati.squadra.find(p => p.nome === nome);
-    if (!io) return stato();
+    if (!io) { const s = stato(); s.errore = s.errore || 'Non trovo "' + nome + '" nel foglio.'; s.definitivo = true; return s; }
     const sh = foglioMese_(m.anno, m.mese), riga = dati.codici[io.riga], msg = [], rifiuti = [];
     const cache = CacheService.getScriptCache();
     let messi = 0, tolti = 0;

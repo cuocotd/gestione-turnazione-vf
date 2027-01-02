@@ -23,12 +23,22 @@
  *    e la pagina chiama il foglio direttamente (nessun inoltro verso app web di altri);
  *  - un mese salvato si legge solo con lo stesso indirizzo personale firmato (u + k) che Apps Script
  *    ha gia accettato: la chiave della riga e SHA-256(api|u|k);
- *  - le righe vecchie (45 giorni) si cancellano da sole.
+ *  - un mese salvato si mostra senza chiedere al foglio solo se il foglio lo ha confermato da meno di 12 ore;
+ *    se il foglio non riconosce piu la persona (tolta dal bot o dal canale) la sua copia si cancella subito;
+ *  - le righe vecchie (7 giorni) si cancellano da sole.
+ *
+ * Coda: un tocco si toglie dalla coda solo se il foglio lo ha salvato o lo ha rifiutato per sempre
+ * (in quel caso il bot lo scrive alla persona). Errori temporanei (foglio occupato, tempo scaduto) = si riprova;
+ * dopo TENTATIVI_MAX tentativi si smette, la copia si cancella e il foglio avvisa la persona.
  */
 
 const RE_API = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const ETA_FRESCA = 30 * 1000;          // un mese visto da meno di 30 s non si richiede al foglio
 const TENTATIVI_MAX = 40;
+const VALIDO_PER = 12 * 3600 * 1000;   // oltre, il mese salvato non si mostra senza rileggere il foglio
+const CONSERVA = 7 * 86400000;         // righe piu vecchie: via
+// errori del foglio che non passano riprovando (accesso tolto, persona non trovata, mese chiuso)
+const RE_DEFINITIVO = /non valido|registrati|iscritto|canale|calendario dal bot|accesso|sessione scaduta|non trovo|non c'e ancora|pagina di prova/i;
 let schemaPronto = false;
 
 export async function onRequestPost(ctx) {
@@ -45,6 +55,7 @@ export async function onRequestPost(ctx) {
     initData: String(d.initData || '').slice(0, 4096),
   };
   if (d.fresco) corpo.fresco = true;
+  if (d.prova) corpo.prova = true;   // pagina di prova degli admin: solo lettura (controllo qui sotto e nel foglio)
   if (Array.isArray(d.lista)) corpo.lista = d.lista.slice(0, 62).map(x => ({ g: String(x && x.g || ''), ferie: !!(x && x.ferie) }));
 
   const attivo = !!env.DB && elenco(env.API_VELOCI).includes(api);   // strato veloce acceso per questo foglio
@@ -80,7 +91,7 @@ export async function onRequestPost(ctx) {
 async function stato(ctx, db, api, chiave, corpo, attendi) {
   const riga = await db.prepare('SELECT json, ts FROM stato WHERE k = ?').bind(chiave).first();
   const inCoda = await contaCoda(db, chiave);
-  if (riga && !attendi) {
+  if (riga && !attendi && Date.now() - riga.ts < VALIDO_PER) {
     ctx.waitUntil(svuota(db, api, chiave, corpo).catch(() => {}));
     ctx.waitUntil(riprovaAltri(db, api, chiave).catch(() => {}));
     return json(veloceDa(riga, inCoda));
@@ -90,22 +101,23 @@ async function stato(ctx, db, api, chiave, corpo, attendi) {
   try {
     const s = await origine(api, { azione: 'stato', u: corpo.u, k: corpo.k, initData: '', fresco: !!corpo.fresco });
     if (s && !s.errore && Array.isArray(s.turni) && !(await contaCoda(db, chiave))) await salva(db, chiave, api, s);
-    if (s && s.errore && /non valido|collegati|canale/i.test(s.errore)) await db.prepare('DELETE FROM stato WHERE k = ?').bind(chiave).run();
+    if (s && s.errore && definitivo(s)) await dimentica(db, chiave);   // non piu riconosciuto: niente copia e niente coda
     s.inSospeso = await contaCoda(db, chiave);
     s._veloce = true; s.fresco = true;   // appena letto dal foglio
     return json(s);
   } catch (e) {
-    if (riga) { const s = veloceDa(riga, inCoda); s.avviso = 'Il foglio non risponde: vedi l\'ultimo stato salvato.'; return json(s); }
+    if (riga && Date.now() - riga.ts < VALIDO_PER) { const s = veloceDa(riga, inCoda); s.avviso = 'Il foglio non risponde: vedi l\'ultimo stato salvato.'; return json(s); }
     return json({ errore: 'Il foglio non risponde (' + e.message + '). Riprova tra poco.' }, 502);
   }
 }
 
 async function imposta(ctx, db, api, chiave, corpo) {
   const riga = await db.prepare('SELECT json, ts FROM stato WHERE k = ?').bind(chiave).first();
-  if (!riga) {
+  if (!riga || Date.now() - riga.ts >= VALIDO_PER) {
     // mai visto: si passa dal foglio (lento, ma solo la prima volta)
     const s = await origine(api, corpo);
     if (s && !s.errore && Array.isArray(s.turni)) await salva(db, chiave, api, s);
+    else if (s && s.errore && definitivo(s)) await dimentica(db, chiave);
     return json(s);
   }
   const s = JSON.parse(riga.json);
@@ -140,26 +152,50 @@ async function imposta(ctx, db, api, chiave, corpo) {
 
 /** Manda al foglio tutti i tocchi in coda di una persona, in una sola richiesta. */
 async function svuota(db, api, chiave, corpo) {
-  const { results } = await db.prepare('SELECT id, lista, u, kk FROM coda WHERE k = ? ORDER BY id').bind(chiave).all();
+  const { results } = await db.prepare('SELECT id, lista, u, kk, tentativi FROM coda WHERE k = ? AND tentativi < ? ORDER BY id')
+    .bind(chiave, TENTATIVI_MAX).all();
   if (!results || !results.length) return;
   const ultimo = {};
   for (const r of results) for (const x of JSON.parse(r.lista)) ultimo[x.g] = x;   // vale l'ultimo tocco per turno
   const maxId = results[results.length - 1].id;
   const u = results[0].u, k = results[0].kk;
-  let s;
+  let s, errore = null;
   try {
     s = await origine(api, { azione: 'imposta', u: u, k: k, initData: '', via: 'cf', lista: Object.values(ultimo) });
-  } catch (e) {
+  } catch (e) { errore = e; }
+  // temporaneo: foglio che non risponde, risposta illeggibile, foglio occupato, tempo scaduto, errore imprevisto
+  if (errore || !s || (s.errore && !definitivo(s))) {
     await db.prepare('UPDATE coda SET tentativi = tentativi + 1 WHERE k = ? AND id <= ?').bind(chiave, maxId).run();
-    throw e;
-  }
-  if (s && s.errore && /occupato|riprova/i.test(s.errore)) {   // foglio bloccato: si riprova dopo
-    await db.prepare('UPDATE coda SET tentativi = tentativi + 1 WHERE k = ? AND id <= ?').bind(chiave, maxId).run();
+    const peggiore = Math.max(...results.map(r => r.tentativi || 0)) + 1;
+    if (peggiore >= TENTATIVI_MAX) await abbandona(db, api, chiave, u, k, Object.keys(ultimo).length);
+    if (errore) throw errore;
     return;
   }
+  // salvato, oppure rifiutato per sempre (il foglio lo ha gia scritto alla persona): fuori dalla coda
   await db.prepare('DELETE FROM coda WHERE k = ? AND id <= ?').bind(chiave, maxId).run();
+  if (s.errore) { await dimentica(db, chiave); return; }   // la copia aveva i tocchi rifiutati: si rilegge dal foglio
   // la risposta del foglio e la verita: la si salva se nel frattempo non sono arrivati altri tocchi
-  if (s && !s.errore && Array.isArray(s.turni) && !(await contaCoda(db, chiave))) await salva(db, chiave, api, s);
+  if (Array.isArray(s.turni) && !(await contaCoda(db, chiave))) await salva(db, chiave, api, s);
+}
+
+/** Troppi tentativi: si smette, la copia (con i tocchi mai salvati) si cancella e il foglio avvisa la persona. */
+async function abbandona(db, api, chiave, u, k, n) {
+  await dimentica(db, chiave);
+  try { await origine(api, { azione: 'abbandona', u: u, k: k, initData: '', via: 'cf', n: n }); } catch (e) {}
+}
+
+/** Toglie la copia del mese e la coda di una persona. */
+async function dimentica(db, chiave) {
+  await db.batch([
+    db.prepare('DELETE FROM stato WHERE k = ?').bind(chiave),
+    db.prepare('DELETE FROM coda WHERE k = ?').bind(chiave),
+  ]);
+}
+
+/** Errore del foglio che non passa riprovando. */
+function definitivo(s) {
+  if (!s || !s.errore || s.riprova) return false;
+  return !!(s.accesso || s.definitivo) || RE_DEFINITIVO.test(String(s.errore));
 }
 
 /** Riprova le code rimaste indietro (foglio lento o fermo) di altre persone dello stesso turno. */
@@ -203,7 +239,7 @@ async function contaCoda(db, chiave) {
 }
 
 async function pulizia(db) {
-  const vecchio = Date.now() - 45 * 86400000;
+  const vecchio = Date.now() - CONSERVA;
   await db.batch([
     db.prepare('DELETE FROM stato WHERE ts < ?').bind(vecchio),
     db.prepare('DELETE FROM coda WHERE ts < ? OR tentativi >= ?').bind(vecchio, TENTATIVI_MAX),

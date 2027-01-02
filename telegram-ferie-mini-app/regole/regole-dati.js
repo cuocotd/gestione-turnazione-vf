@@ -233,8 +233,8 @@ window.REGOLE = [
 {
 "id": "CAN-03",
 "tema": "CAN",
-"titolo": "Lavori mensili solo al diurno",
-"regola": "I lavori \"Primo turno del mese\" e \"Giorno del mese\" vanno sempre e solo al diurno: al primo diurno del mese, o al primo diurno dal giorno indicato.",
+"titolo": "Lavori mensili",
+"regola": "\"Primo turno del mese\" va al primo diurno del mese. \"Ogni turno\" va a ogni turno D (col turno della colonna C) nei mesi della colonna F. \"Giorno del mese\" vale solo in quel giorno esatto (col turno della colonna C): se quel giorno il turno D non è in servizio, quel mese non si fa.",
 "tipo": "Calcolo",
 "dove": "Script",
 "quando": "07:55",
@@ -244,6 +244,18 @@ window.REGOLE = [
 },
 {
 "id": "CAN-04",
+"tema": "CAN",
+"titolo": "Scadenze del mese in Home",
+"regola": "Home righe 35-45: buoni pasto al CD e quota mensa (giorno 1), ferie (apertura, vigilia, ultimo giorno, chiusura da FerieRegole), programma ferie mensile al CT (ultimo diurno prima del 16) e ultimo aggiornamento al CT. Fatto solo se registrato dopo l invio; data passata senza registrazione = Non risulta.",
+"tipo": "Calcolo",
+"dove": "Script",
+"quando": "Ogni ora",
+"imp": "Home",
+"fonte": "Codice.gs aggiornaScadenze",
+"nota": ""
+},
+{
+"id": "CAN-05",
 "tema": "CAN",
 "titolo": "Lavori solo in certi mesi",
 "regola": "Un lavoro con la colonna \"Solo nei mesi\" compilata (es. Gen, Mag, Set) esce solo in quei mesi. Serve per i lavori a rotazione tra i turni: la pulizia docce tocca al turno D a gennaio, maggio e settembre.",
@@ -255,7 +267,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "CAN-05",
+"id": "CAN-06",
 "tema": "CAN",
 "titolo": "Note con /nota",
 "regola": "\"/nota testo\" nel canale scrive la nota nella riga 42 del foglio Servizio, nella colonna del prossimo turno D. Se il listone di quel turno non e ancora partito, la nota esce nel listone; se e gia partito, arriva all'inizio del turno. \"/nota\" da sola mostra le note del prossimo turno.",
@@ -267,7 +279,7 @@ window.REGOLE = [
 "nota": ""
 },
 {
-"id": "CAN-06",
+"id": "CAN-07",
 "tema": "CAN",
 "titolo": "Dove vanno i messaggi",
 "regola": "Tutti i messaggi per la squadra vanno nel canale. Gli avvisi tecnici (errori, controlli, richieste) vanno solo agli admin in privato, mai nel canale.",
